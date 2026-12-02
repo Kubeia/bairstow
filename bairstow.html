@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="An illustrated guide to Bairstow's method for factoring polynomials, why its basins of attraction form fractals and chaos, and a summary of Alan R. Glasson's 1993 Technical Report (25 MATH 4)." />
+  <title>Bairstow's Algorithm, Fractals &amp; 1993 Report Summary — Bairstow's Basins</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="docs.css" />
+</head>
+<body>
+  <header class="doc-topbar">
+    <div class="doc-topbar-inner">
+      <a class="doc-brand" href="index.html">
+        <span class="brand-badge">25M4</span>
+        <span>
+          <span class="doc-brand-title">Bairstow's Basins</span>
+          <span class="doc-brand-sub">Alan R. Glasson · VUT Report (1993)</span>
+        </span>
+      </a>
+      <nav class="doc-nav-links" aria-label="Site navigation">
+        <a class="nav-pill primary" href="index.html">← Open Interactive Viewer</a>
+        <a class="nav-pill active" href="bairstow.html" aria-current="page">Algorithm &amp; Report</a>
+        <a class="nav-pill" href="walkthrough.html">Implementation Walkthrough</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-layout">
+    <aside class="doc-toc" aria-label="Table of contents">
+      <p class="doc-toc-title">On This Page</p>
+      <ul>
+        <li><a href="#algorithm">1. Bairstow's Algorithm</a></li>
+        <li><a class="toc-sub" href="#synthetic-division">Double Synthetic Division</a></li>
+        <li><a class="toc-sub" href="#five-steps">The Iterative Scheme</a></li>
+        <li><a class="toc-sub" href="#froberg-variant">Mathews vs. Fröberg Form</a></li>
+        <li><a href="#why-fractals">2. Why It Produces Fractals</a></li>
+        <li><a class="toc-sub" href="#competing-basins">Competing Basins</a></li>
+        <li><a class="toc-sub" href="#singularity-folding">Singularities &amp; Pre-Images</a></li>
+        <li><a class="toc-sub" href="#self-similarity-chaos">Self-Similarity &amp; Chaos</a></li>
+        <li><a class="toc-sub" href="#degree-multiplicity">Degree &amp; Multiplicity</a></li>
+        <li><a href="#report-summary">3. Technical Report Summary</a></li>
+        <li><a class="toc-sub" href="#report-sections">Sections 1–7 Overview</a></li>
+        <li><a class="toc-sub" href="#report-catalogue">Guide to Examples 1–42</a></li>
+        <li><a class="toc-sub" href="#report-errata">1993 Caption Errata</a></li>
+        <li><a class="toc-sub" href="#references">Original References</a></li>
+      </ul>
+    </aside>
+
+    <main class="doc-article">
+      <header class="doc-hero">
+        <span class="hero-kicker">Mathematical Background &amp; Report Digest</span>
+        <h1>Bairstow's Algorithm, Fractal Basins &amp; Technical Report 25&nbsp;MATH&nbsp;4</h1>
+        <p>
+          How a classical 1920s numerical method for extracting quadratic factors of polynomials
+          gives rise to intricate self-similar fractals, razor-thin rainbow filaments, and chaotic
+          basins of attraction — together with a complete summary of Alan R. Glasson's 1993
+          Victoria University of Technology technical report.
+        </p>
+        <div class="hero-meta">
+          <span><strong>Author:</strong> Alan R. Glasson</span>
+          <span><strong>Report:</strong> 25 MATH 4 · February 1993</span>
+          <span><strong>Institution:</strong> Victoria University of Technology</span>
+          <span><strong>Plates:</strong> 42 Examples (Real &amp; Complex)</span>
+        </div>
+      </header>
+
+      <!-- =================================================================== -->
+      <!-- SECTION 1: BAIRSTOW'S ALGORITHM                                     -->
+      <!-- =================================================================== -->
+      <section class="doc-section" id="algorithm">
+        <h2><span class="section-num">01</span> What Is Bairstow's Algorithm?</h2>
+        <p>
+          Finding the roots of a real polynomial
+          <span class="math-inline">p(x) = a<sub>m</sub>x<sup>m</sup> + a<sub>m−1</sub>x<sup>m−1</sup> + … + a<sub>1</sub>x + a<sub>0</sub></span>
+          with ordinary 1D Newton's method hits an immediate obstacle when
+          <span class="math-inline">p(x)</span> has complex-conjugate roots: starting from a real
+          guess <span class="math-inline">x<sub>0</sub> ∈ ℝ</span> keeps every iterate strictly real,
+          so Newton's method can never reach a complex root.
+        </p>
+        <p>
+          <strong>Bairstow's method</strong> (introduced by Leonard Bairstow in 1920) sidesteps this
+          by searching for a <strong>monic quadratic factor</strong>
+          <span class="math-inline">x<sup>2</sup> − rx − s</span> instead of a single linear root.
+          Every complex-conjugate root pair of a real polynomial multiplies together into a real
+          quadratic factor, so Bairstow's method can extract complex root pairs while staying
+          entirely in real arithmetic — and once converged, the quadratic formula immediately yields
+          both roots.
+        </p>
+
+        <h3 id="synthetic-division">Remainder Formulation &amp; Double Synthetic Division</h3>
+        <p>
+          Dividing <span class="math-inline">p(x)</span> by a trial quadratic
+          <span class="math-inline">x<sup>2</sup> − rx − s</span> produces a degree-(<span class="math-inline">m − 2</span>)
+          quotient <span class="math-inline">q(x)</span> and a linear remainder. Following
+          Mathews (1987), writing the remainder in shifted form gives:
+        </p>
+        <div class="math-block">
+          <div class="math-row">
+            <span class="math-eq"><i>p</i>(<i>x</i>) = (<i>x</i><sup>2</sup> − <i>rx</i> − <i>s</i>) <i>q</i>(<i>x</i>) + <i>u</i>(<i>x</i> − <i>r</i>) + <i>v</i></span>
+            <span class="math-tag">(Eq. 4)</span>
+          </div>
+        </div>
+        <p>
+          Here <span class="math-inline">u = u(r, s)</span> and <span class="math-inline">v = v(r, s)</span>
+          are smooth nonlinear functions of the pair <span class="math-inline">(r, s)</span>. The trial
+          quadratic divides <span class="math-inline">p(x)</span> exactly if and only if both
+          remainder terms vanish simultaneously:
+        </p>
+        <div class="math-block">
+          <div class="math-row">
+            <span class="math-eq"><i>u</i>(<i>r</i>, <i>s</i>) = 0 &nbsp;&nbsp;and&nbsp;&nbsp; <i>v</i>(<i>r</i>, <i>s</i>) = 0</span>
+            <span class="math-tag">(Eq. 2)</span>
+          </div>
+        </div>
+        <p>
+          Bairstow's method solves this two-variable nonlinear system using <strong>2D Newton's method</strong>.
+          Remarkably, you never need symbolic formulas for <span class="math-inline">u</span>,
+          <span class="math-inline">v</span>, or their partial derivatives. Just as Horner's scheme
+          evaluates <span class="math-inline">p(x)</span> and <span class="math-inline">p'(x)</span>
+          in two synthetic-division sweeps, dividing <span class="math-inline">p(x)</span> and then
+          <span class="math-inline">x·q(x)</span> by <span class="math-inline">x<sup>2</sup> − rx − s</span>
+          yields both the remainder and the exact Jacobian entries in <span class="math-inline">O(m)</span>
+          arithmetic:
+        </p>
+        <div class="math-block">
+          <div class="math-row">
+            <span class="math-eq"><i>b<sub>k</sub></i> = <i>a<sub>k</sub></i> + <i>r b</i><sub><i>k</i>+1</sub> + <i>s b</i><sub><i>k</i>+2</sub> &nbsp;&nbsp;&nbsp;(<i>k</i> = <i>m</i>, <i>m</i>−1, …, 0;&nbsp; <i>b</i><sub><i>m</i>+1</sub> = <i>b</i><sub><i>m</i>+2</sub> = 0)</span>
+            <span class="math-tag">(Eq. 5)</span>
+          </div>
+          <div class="math-row">
+            <span class="math-eq"><i>c<sub>k</sub></i> = <i>b<sub>k</sub></i> + <i>r c</i><sub><i>k</i>+1</sub> + <i>s c</i><sub><i>k</i>+2</sub> &nbsp;&nbsp;&nbsp;(<i>k</i> = <i>m</i>, <i>m</i>−1, …, 1;&nbsp; <i>c</i><sub><i>m</i>+1</sub> = <i>c</i><sub><i>m</i>+2</sub> = 0)</span>
+            <span class="math-tag">(Eq. 7)</span>
+          </div>
+        </div>
+        <p>
+          From these two recurrences, the remainder components are simply
+          <span class="math-inline">u = b<sub>1</sub></span> and
+          <span class="math-inline">v = b<sub>0</sub></span>, while the partial derivatives of
+          <span class="math-inline">(u, v)</span> satisfy the elegant identities
+          <span class="math-inline">v<sub>r</sub> = c<sub>1</sub></span>,
+          <span class="math-inline">v<sub>s</sub> = u<sub>r</sub> = c<sub>2</sub></span>, and
+          <span class="math-inline">u<sub>s</sub> = c<sub>3</sub></span> (so the Jacobian matrix is
+          symmetric!).
+        </p>
+
+        <h3 id="five-steps">The 5-Step Iterative Scheme</h3>
+        <ol class="step-list">
+          <li>
+            <span class="step-num">i</span>
+            <div><strong>Choose an initial quadratic</strong> <span class="math-inline">x<sup>2</sup> − r<sub>0</sub>x − s<sub>0</sub></span>, corresponding to a starting point <span class="math-inline">(r<sub>0</sub>, s<sub>0</sub>)</span> in the <span class="math-inline">r</span>–<span class="math-inline">s</span> plane.</div>
+          </li>
+          <li>
+            <span class="step-num">ii</span>
+            <div><strong>Run double synthetic division</strong> using recurrences (5) and (7) to compute <span class="math-inline">b<sub>0</sub>, b<sub>1</sub></span> and <span class="math-inline">c<sub>1</sub>, c<sub>2</sub>, c<sub>3</sub></span>.</div>
+          </li>
+          <li>
+            <span class="step-num">iii</span>
+            <div>
+              <strong>Solve the 2×2 Newton linear system</strong> for the correction <span class="math-inline">(Δr, Δs)</span>:
+              <div class="math-block" style="margin: 8px 0 6px;">
+                <div class="math-row">
+                  <span class="math-eq"><i>c</i><sub>1</sub> Δ<i>r</i> + <i>c</i><sub>2</sub> Δ<i>s</i> = −<i>b</i><sub>0</sub> &nbsp;,&nbsp;&nbsp;&nbsp; <i>c</i><sub>2</sub> Δ<i>r</i> + <i>c</i><sub>3</sub> Δ<i>s</i> = −<i>b</i><sub>1</sub></span>
+                  <span class="math-tag">Det: <i>D</i> = <i>c</i><sub>1</sub><i>c</i><sub>3</sub> − <i>c</i><sub>2</sub><sup>2</sup></span>
+                </div>
+              </div>
+              via Cramer's rule:
+              <code>Δr = (b₁c₂ − b₀c₃) / D</code> and <code>Δs = (b₀c₂ − b₁c₁) / D</code>.
+              If <span class="math-inline">D = 0</span>, the Jacobian is singular and the step fails.
+            </div>
+          </li>
+          <li>
+            <span class="step-num">iv</span>
+            <div><strong>Update the coefficients</strong>: <span class="math-inline">r<sub>n+1</sub> = r<sub>n</sub> + Δr</span> and <span class="math-inline">s<sub>n+1</sub> = s<sub>n</sub> + Δs</span>.</div>
+          </li>
+          <li>
+            <span class="step-num">v</span>
+            <div><strong>Repeat</strong> until <span class="math-inline">|Δr| + |Δs| &lt; tol</span> (quadratic convergence near simple factors) or a maximum iteration limit is reached.</div>
+          </li>
+        </ol>
+
+        <h3 id="froberg-variant">Mathews (1987) vs. Fröberg (1972) Remainder Form</h3>
+        <p>
+          Because Newton's method depends on <em>how</em> a nonlinear system is parameterized — not
+          just on its solution set — writing the linear remainder in the unshifted form
+          <span class="math-inline">u'x + v'</span> (as in Fröberg, 1972) instead of
+          <span class="math-inline">u(x − r) + v</span> changes the Jacobian even though the zeros
+          <span class="math-inline">(r*, s*)</span> are identical. Specifically,
+          <span class="math-inline">v' = b<sub>0</sub> − r b<sub>1</sub></span> introduces an extra
+          <span class="math-inline">−b<sub>1</sub></span> into the top-left Jacobian entry:
+        </p>
+        <div class="math-block">
+          <div class="math-row">
+            <span class="math-eq">(<i>c</i><sub>1</sub> − <i>b</i><sub>1</sub>) Δ<i>r</i> + <i>c</i><sub>2</sub> Δ<i>s</i> = −<i>b</i><sub>0</sub> &nbsp;,&nbsp;&nbsp;&nbsp; <i>c</i><sub>2</sub> Δ<i>r</i> + <i>c</i><sub>3</sub> Δ<i>s</i> = −<i>b</i><sub>1</sub></span>
+            <span class="math-tag">Fröberg (1972) · <i>D'</i> = (<i>c</i><sub>1</sub> − <i>b</i><sub>1</sub>)<i>c</i><sub>3</sub> − <i>c</i><sub>2</sub><sup>2</sup></span>
+          </div>
+        </div>
+        <p>
+          Near a converged factor where <span class="math-inline">b<sub>1</sub> → 0</span>, both
+          variants behave almost identically and converge quadratically. Far from the fixed points,
+          however, the <span class="math-inline">−b<sub>1</sub></span> term warps the global map
+          and reshapes the fractal basins completely!
+        </p>
+        <div class="ex-link-row">
+          <a class="ex-jump" href="index.html#ex=38">Compare Ex. 38 (Mathews) →</a>
+          <a class="ex-jump" href="index.html#ex=42">vs. Ex. 42 (Fröberg) →</a>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- SECTION 2: WHY IT PRODUCES FRACTALS                                 -->
+      <!-- =================================================================== -->
+      <section class="doc-section" id="why-fractals">
+        <h2><span class="section-num">02</span> Why Does Bairstow's Method Produce Fractals?</h2>
+        <p>
+          At first glance, a textbook root-finder sounds like the opposite of a fractal generator.
+          Yet coloring each starting point <span class="math-inline">(r<sub>0</sub>, s<sub>0</sub>)</span>
+          by the quadratic factor it converges to reveals nested self-similar buds, razor-thin
+          parallel rainbow strips, and turbulent chaotic clouds. Four intertwined dynamical
+          mechanisms explain why.
+        </p>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 760 210" width="760" height="210" role="img" aria-label="Diagram showing how Bairstow's map stretches and folds initial guesses across singular curves into fractal basin boundaries">
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#e5b842" />
+              </marker>
+            </defs>
+            <!-- Box 1 -->
+            <rect x="10" y="24" width="166" height="148" rx="9" fill="#1a202c" stroke="#36445d" />
+            <text x="93" y="48" text-anchor="middle" fill="#e5b842" font-family="ui-monospace, monospace" font-size="11" font-weight="700">1. RATIONAL MAP F</text>
+            <text x="93" y="72" text-anchor="middle" fill="#e8edf5" font-size="12">(rₙ₊₁, sₙ₊₁) = F(rₙ, sₙ)</text>
+            <text x="93" y="96" text-anchor="middle" fill="#9aa8bf" font-size="11">Multiple attracting</text>
+            <text x="93" y="112" text-anchor="middle" fill="#9aa8bf" font-size="11">fixed points (r*, s*)</text>
+            <text x="93" y="132" text-anchor="middle" fill="#9aa8bf" font-size="11">compete for every</text>
+            <text x="93" y="148" text-anchor="middle" fill="#9aa8bf" font-size="11">starting pixel.</text>
+
+            <line x1="180" y1="98" x2="206" y2="98" stroke="#e5b842" stroke-width="2" marker-end="url(#arr)" />
+
+            <!-- Box 2 -->
+            <rect x="210" y="24" width="166" height="148" rx="9" fill="#1a202c" stroke="#36445d" />
+            <text x="293" y="48" text-anchor="middle" fill="#38bdf8" font-family="ui-monospace, monospace" font-size="11" font-weight="700">2. SINGULARITY D = 0</text>
+            <text x="293" y="72" text-anchor="middle" fill="#e8edf5" font-size="12">c₁c₃ − c₂² = 0</text>
+            <text x="293" y="96" text-anchor="middle" fill="#9aa8bf" font-size="11">Steps Δr, Δs ∝ 1/D</text>
+            <text x="293" y="112" text-anchor="middle" fill="#9aa8bf" font-size="11">explode near D = 0,</text>
+            <text x="293" y="132" text-anchor="middle" fill="#9aa8bf" font-size="11">flinging nearby points</text>
+            <text x="293" y="148" text-anchor="middle" fill="#9aa8bf" font-size="11">across the entire plane.</text>
+
+            <line x1="380" y1="98" x2="406" y2="98" stroke="#e5b842" stroke-width="2" marker-end="url(#arr)" />
+
+            <!-- Box 3 -->
+            <rect x="410" y="24" width="166" height="148" rx="9" fill="#1a202c" stroke="#36445d" />
+            <text x="493" y="48" text-anchor="middle" fill="#34d399" font-family="ui-monospace, monospace" font-size="11" font-weight="700">3. INFINITE PRE-IMAGES</text>
+            <text x="493" y="72" text-anchor="middle" fill="#e8edf5" font-size="12">F⁻¹(D=0), F⁻²(D=0), …</text>
+            <text x="493" y="96" text-anchor="middle" fill="#9aa8bf" font-size="11">F is non-invertible</text>
+            <text x="493" y="112" text-anchor="middle" fill="#9aa8bf" font-size="11">(many-to-one), so each</text>
+            <text x="493" y="132" text-anchor="middle" fill="#9aa8bf" font-size="11">backward pull copies &amp;</text>
+            <text x="493" y="148" text-anchor="middle" fill="#9aa8bf" font-size="11">folds boundaries again.</text>
+
+            <line x1="580" y1="98" x2="606" y2="98" stroke="#e5b842" stroke-width="2" marker-end="url(#arr)" />
+
+            <!-- Box 4 -->
+            <rect x="610" y="24" width="140" height="148" rx="9" fill="#1a202c" stroke="#e5b842" stroke-width="1.5" />
+            <text x="680" y="48" text-anchor="middle" fill="#e5b842" font-family="ui-monospace, monospace" font-size="11" font-weight="700">4. FRACTAL BASINS</text>
+            <text x="680" y="76" text-anchor="middle" fill="#e8edf5" font-size="11.5">• Nested self-similarity</text>
+            <text x="680" y="98" text-anchor="middle" fill="#e8edf5" font-size="11.5">• Parallel micro-bands</text>
+            <text x="680" y="120" text-anchor="middle" fill="#e8edf5" font-size="11.5">• Chaotic mixing</text>
+            <text x="680" y="142" text-anchor="middle" fill="#e8edf5" font-size="11.5">• Julia-like necklaces</text>
+          </svg>
+          <p class="diagram-caption">
+            How repeated iteration of a deterministic 2D rational map generates fractal basin boundaries.
+          </p>
+        </div>
+
+        <h3 id="competing-basins">1. A Discrete Dynamical System with Competing Attractors</h3>
+        <p>
+          Each Bairstow iteration defines a deterministic 2D map
+          <span class="math-inline">(r<sub>n+1</sub>, s<sub>n+1</sub>) = (f(r<sub>n</sub>, s<sub>n</sub>), g(r<sub>n</sub>, s<sub>n</sub>))</span>.
+          Every distinct quadratic factor <span class="math-inline">x<sup>2</sup> − r*x − s*</span>
+          of <span class="math-inline">p(x)</span> is an attracting fixed point of this map, and a
+          degree-<span class="math-inline">m</span> polynomial can have up to
+          <span class="math-inline">m(m − 1)/2</span> distinct quadratic factors over ℂ (for instance,
+          a quartic has up to 6 factors; a sextic up to 15).
+        </p>
+        <p>
+          The <strong>basin of attraction</strong> of a fixed point <span class="math-inline">(r*, s*)</span>
+          is the set of all starting guesses <span class="math-inline">(r<sub>0</sub>, s<sub>0</sub>)</span>
+          whose orbits eventually converge to <span class="math-inline">(r*, s*)</span>. Whenever two
+          or more attractors share the plane, the plane must be partitioned between them — and for a
+          nonlinear rational map, the dividing boundary is almost never a simple smooth line.
+        </p>
+
+        <h3 id="singularity-folding">2. Singular Curves (<span class="math-inline">D = 0</span>) &amp; Infinite Backward Pre-Images</h3>
+        <p>
+          Because the Newton updates divide by the Jacobian determinant
+          <span class="math-inline">D(r, s) = c<sub>1</sub>c<sub>3</sub> − c<sub>2</sub><sup>2</sup></span>,
+          the map has algebraic <strong>singularity curves</strong> where <span class="math-inline">D(r, s) = 0</span>
+          (for example, the parabola <span class="math-inline">r<sup>2</sup> + 1 = 2s</span> in
+          Example 14, or <span class="math-inline">r<sup>2</sup> = 2[s ± √(2s − 1)]</span> in
+          Example 22). Points passing arbitrarily close to <span class="math-inline">D = 0</span>
+          experience an enormous kick <span class="math-inline">(Δr, Δs) → ∞</span>, landing on
+          opposite sides of the plane depending on which side of the curve they grazed.
+        </p>
+        <p>
+          Crucially, Bairstow's map <span class="math-inline">F</span> is <strong>non-invertible</strong>
+          (many different points <span class="math-inline">(r, s)</span> map to the same next iterate).
+          So it isn't just points <em>on</em> <span class="math-inline">D = 0</span> that lie on a
+          basin boundary: any point that lands on <span class="math-inline">D = 0</span> after
+          1 step (<span class="math-inline">F<sup>−1</sup>(D = 0)</span>), or 2 steps
+          (<span class="math-inline">F<sup>−2</sup>(D = 0)</span>), or <span class="math-inline">k</span>
+          steps (<span class="math-inline">F<sup>−k</sup>(D = 0)</span>) also splits neighboring
+          orbits apart. Taking the backward pre-images repeatedly copies, stretches, and folds the
+          entire global pattern of basins into ever-narrower strips packed next to the main boundary.
+        </p>
+
+        <div class="callout teal">
+          <div class="callout-title">Try It Live — Trace an Orbit Across a Boundary</div>
+          <p>
+            Open <a href="index.html#ex=19">Example 19 (x⁶ − x²)</a> or
+            <a href="index.html#ex=32">Example 32 (x⁴ − 5x² + 4)</a>, enable
+            <strong>Orbit</strong> mode (press <code>O</code> or <code>Alt+Click</code>), and move
+            the cursor across the edge of a basin. Near the boundary, a microscopic shift sends the
+            gold orbit ricocheting across the plane before dropping into a completely different
+            fixed point!
+          </p>
+        </div>
+
+        <h3 id="self-similarity-chaos">3. Self-Similarity, Micro-Bands, Chaos &amp; Complex Julia Sets</h3>
+        <p>
+          This infinite backward folding produces four striking fractal behaviors documented in
+          Glasson's report:
+        </p>
+        <ul>
+          <li>
+            <strong>Infinite Self-Similar Nesting:</strong> In <span class="math-inline">x<sup>6</sup> − x<sup>2</sup></span>,
+            zooming 30× into the apex of the yellow basin (<a href="index.html#ex=20">Ex. 20</a>)
+            or 200× into the cusp of the red basin's top nodule (<a href="index.html#ex=21">Ex. 21</a>)
+            reveals a miniature copy of the entire red basin — complete with its own cusps and
+            smaller nested copy inside, repeating ad infinitum.
+          </li>
+          <li>
+            <strong>Razor-Thin Parallel Basin Bands:</strong> In
+            <a href="index.html#ex=32">Example 32</a> (<span class="math-inline">x<sup>4</sup> − 5x<sup>2</sup> + 4</span>),
+            a <strong>20,000× magnification</strong> (<a href="index.html#ex=33">Ex. 33</a>) beside
+            the light-blue boundary unveils a tightly interleaved rainbow of parallel strips from
+            all six competing basins. Even a perturbation of <span class="math-inline">ε = 10<sup>−8</sup></span>
+            (<a href="index.html#ex=35">Ex. 35</a>) splits a single factor into four clustered points
+            whose basins slot cleanly between those narrow bands.
+          </li>
+          <li>
+            <strong>Chaotic Mixing &amp; Repelling Axes:</strong> In the quartic family
+            <span class="math-inline">x<sup>4</sup> + c x<sup>2</sup> + 1</span>
+            (<a href="index.html#ex=5">Ex. 5</a> → <a href="index.html#ex=6">Ex. 6</a> →
+            <a href="index.html#ex=7">Ex. 7</a>), symmetry traps every starting point on the
+            vertical axis <span class="math-inline">r = 0</span> on that axis forever without
+            converging. As the two fixed points <span class="math-inline">(±r*, −1)</span> move
+            further apart, trajectories near <span class="math-inline">r = 0</span> bounce
+            erratically before escaping, turning the surrounding plane into a dense chaotic froth.
+          </li>
+          <li>
+            <strong>Complex 4D Basins &amp; Newton-Like Fractals:</strong> Allowing
+            <span class="math-inline">(r, s) ∈ ℂ<sup>2</sup></span> lifts Bairstow's map into four
+            real dimensions. Taking 2D complex slices — fixing <span class="math-inline">s<sub>0</sub> = 0</span>
+            or <span class="math-inline">r<sub>0</sub> = 0</span> (<a href="index.html#ex=36">Ex. 36–42</a>) —
+            yields ornate fractal necklaces and lacy iteration contours directly analogous to
+            classic 1D complex Newton/Julia sets (where every boundary point simultaneously touches
+            three or more basins).
+          </li>
+        </ul>
+
+        <h3 id="degree-multiplicity">4. Surprising Local Jumps, Degree Parity &amp; Root Multiplicity</h3>
+        <p>
+          Even <em>near</em> a fixed point, Bairstow's method can behave counterintuitively when
+          roots have multiplicity greater than one (making the Jacobian degenerate at the fixed
+          point itself):
+        </p>
+        <ul>
+          <li>
+            <strong>Arbitrarily Close Escape:</strong> In <a href="index.html#ex=9">Example 9</a>
+            (<span class="math-inline">x<sup>3</sup> − 2x<sup>2</sup> + x</span>), starting at
+            <span class="math-inline">(1 − ε, ε)</span> arbitrarily close to the fixed point
+            <span class="math-inline">(1, 0)</span> jumps in one step to
+            <span class="math-inline">(2, 2ε + ε<sup>2</sup>)</span> and in step two lands
+            <em>exactly</em> on the other fixed point <span class="math-inline">(2, −1)</span>!
+            Similarly, <a href="index.html#ex=10">Example 10</a> jumps from
+            <span class="math-inline">(1 + ε, 0)</span> to <span class="math-inline">(0, 0)</span>
+            in two steps.
+          </li>
+          <li>
+            <strong>Even vs. Odd Degree ("Sky" Effect):</strong> Even-degree polynomials with a
+            highest axial fixed point (e.g. <a href="index.html#ex=17">Ex. 17–19</a>) give that
+            upper axial factor a vast surrounding "sky" basin while off-axis basins extend only
+            downward; odd-degree polynomials (<a href="index.html#ex=14">Ex. 14–16, 28</a>) allow
+            off-axis basins to sweep indefinitely upward and downward.
+          </li>
+          <li>
+            <strong>Multiplicity-3 Intrusions:</strong> Whenever a polynomial contains a linear
+            factor of multiplicity three (<a href="index.html#ex=11">Ex. 11</a>,
+            <a href="index.html#ex=16">16</a>, <a href="index.html#ex=24">24</a>,
+            <a href="index.html#ex=29">29</a>), narrow feathered tendrils of competing basins slice
+            deep into the interior of the colored basins.
+          </li>
+        </ul>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- SECTION 3: SUMMARY OF THE 1993 TECHNICAL REPORT                     -->
+      <!-- =================================================================== -->
+      <section class="doc-section" id="report-summary">
+        <h2><span class="section-num">03</span> Summary of Technical Report 25&nbsp;MATH&nbsp;4 (1993)</h2>
+        <p>
+          <strong><em>Visualisations of Bairstow's Basins</em></strong> was written by
+          <strong>Alan R. Glasson</strong> in <strong>February 1993</strong> in the Department of
+          Computer and Mathematical Sciences at <strong>Victoria University of Technology</strong>
+          (Footscray, Victoria, Australia) as Technical Report <strong>25&nbsp;MATH&nbsp;4</strong>
+          (48 numbered pages plus yellow card covers).
+        </p>
+
+        <blockquote class="epigraph">
+          "Popular portable pictures proving positively perplexing and perpetually pleasing posers
+          presenting persistently provoking problems providing profuse pleasure and producing a
+          palliative or placid panacea to people possessing a propensity for persistence patience
+          perspicacity and painstaking propensities."
+          <footer>— Frontispiece epigraph, Technical Report 25 MATH 4 (February 1993)</footer>
+        </blockquote>
+
+        <div class="callout">
+          <div class="callout-title">Original Report Abstract (Summary)</div>
+          <p>
+            Computer experiments with dynamical systems generated by Bairstow's method for finding
+            quadratic factors of a polynomial were carried out to obtain basins of attraction for
+            the known factors of low-degree polynomials. Applied to real polynomials where only real
+            quadratic factors are considered, the method produces a wide variety of images — some
+            exhibiting fractal-like self-similar regions at different scales, others displaying
+            chaotic characteristics. Because convergence does not require real quadratic coefficients,
+            the report also presents complex-coefficient slices and concludes with an alternative
+            remainder formulation.
+          </p>
+        </div>
+
+        <h3 id="report-sections">Structure of the Report (Sections 1–7)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 110px;">Section</th>
+                <th style="width: 200px;">Title</th>
+                <th>Key Contents</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono">§ 1 (p. 1)</td>
+                <td><strong>Introduction</strong></td>
+                <td>Places iterative graphics in the tradition of Mandelbrot, Peitgen &amp; Richter (1986), Barnsley (1988), Becker &amp; Dörfler (1989), Devaney (1989), and undergraduate calculus texts — viewing basin plots both as mathematical diagnostics and as visual art.</td>
+              </tr>
+              <tr>
+                <td class="mono">§ 2 (p. 2)</td>
+                <td><strong>Preliminaries</strong></td>
+                <td>Defines 2D discrete dynamical systems <span class="math-inline">r<sub>n+1</sub> = f(r<sub>n</sub>, s<sub>n</sub>)</span>, <span class="math-inline">s<sub>n+1</sub> = g(r<sub>n</sub>, s<sub>n</sub>)</span>, fixed points, basins of attraction, non-convergent/undefined orbits, and pixel-grid coloring on a computer monitor.</td>
+              </tr>
+              <tr>
+                <td class="mono">§ 3 (pp. 2–3)</td>
+                <td><strong>Newton's Method</strong></td>
+                <td>Derives 2D Newton iteration for <span class="math-inline">u(r,s) = 0, v(r,s) = 0</span> via first-order Taylor expansion of <span class="math-inline">u</span> and <span class="math-inline">v</span> at <span class="math-inline">(r<sub>n</sub>, s<sub>n</sub>)</span>.</td>
+              </tr>
+              <tr>
+                <td class="mono">§ 4 (pp. 3–4)</td>
+                <td><strong>Synthetic Division</strong></td>
+                <td>Expresses <span class="math-inline">p(x) = (x<sup>2</sup> − rx − s)q(x) + u(x − r) + v</span> and derives the <span class="math-inline">b<sub>k</sub></span> and <span class="math-inline">c<sub>k</sub></span> recurrences, citing Mathews (1987) for the partial-derivative identities <span class="math-inline">v<sub>r</sub> = c<sub>1</sub>, v<sub>s</sub> = u<sub>r</sub> = c<sub>2</sub>, u<sub>s</sub> = c<sub>3</sub></span>.</td>
+              </tr>
+              <tr>
+                <td class="mono">§ 5 (p. 4)</td>
+                <td><strong>Bairstow's Iterative Algorithm</strong></td>
+                <td>States the concise 5-step algorithm, the 2×2 update system, and the singularity failure condition <span class="math-inline">D = c<sub>1</sub>c<sub>3</sub> − c<sub>2</sub><sup>2</sup> = 0</span>.</td>
+              </tr>
+              <tr>
+                <td class="mono">§ 6 (pp. 5–46)</td>
+                <td><strong>Examples (1–41)</strong></td>
+                <td>Documents the experimental setup — <strong>double-precision arithmetic on a PC in VGA 640×480 mode</strong> — and cautions that discrete pixel sampling can make continuous hair-thin bands appear as disconnected dots or "dust". Presents 41 full-page plates with polynomials, fixed points, windows, and mathematical commentary.</td>
+              </tr>
+              <tr>
+                <td class="mono">§ 7 (pp. 47–48)</td>
+                <td><strong>Concluding Example &amp; References</strong></td>
+                <td>Introduces Fröberg's (1972) alternative remainder <span class="math-inline">u'x + v'</span> where <span class="math-inline">c<sub>1</sub></span> is replaced by <span class="math-inline">(c<sub>1</sub> − b<sub>1</sub>)</span>, demonstrated on <span class="math-inline">x<sup>4</sup> − 1</span> in Example 42, followed by 9 references.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="report-catalogue">Guided Tour of the 42 Plates</h3>
+        <p>
+          Every figure from the 1993 report is reproduced interactively in the viewer. Click any
+          pill below to jump straight to that plate in full interactive Float64 precision:
+        </p>
+
+        <div class="card-grid">
+          <div class="info-card">
+            <h4>Two-Basin Real (B&amp;W) <span class="badge">Ex. 1–13</span></h4>
+            <p>
+              Polynomials with exactly two real quadratic factors. Covers smooth cusped boundaries
+              (<code>x⁴ − 1</code>), iteration-count shading bands (Ex. 2), golden-ratio factors
+              (Ex. 3–4), escalating chaos along <code>s = −1</code> (Ex. 5–7), 2-step escapes from
+              arbitrary proximity (Ex. 9–10), and increasing root multiplicity <code>xᵏ(x − 1)</code>
+              (Ex. 10–13).
+            </p>
+            <div class="ex-link-row">
+              <a class="ex-jump" href="index.html#ex=1">Ex. 1</a>
+              <a class="ex-jump" href="index.html#ex=2">Ex. 2</a>
+              <a class="ex-jump" href="index.html#ex=7">Ex. 7</a>
+              <a class="ex-jump" href="index.html#ex=9">Ex. 9</a>
+              <a class="ex-jump" href="index.html#ex=13">Ex. 13</a>
+            </div>
+          </div>
+
+          <div class="info-card">
+            <h4>Multi-Basin Real &amp; Zooms <span class="badge">Ex. 14–35</span></h4>
+            <p>
+              3- to 6-basin color plates illustrating odd vs. even degree symmetry, singular curves
+              (<code>D = 0</code>), self-similar magnifications at 30× and 200× (Ex. 20–21),
+              multiplicity-3 intrusions (Ex. 16, 24, 29), Glasson's iconic <em>"Battle of the Bugs"</em>
+              (Ex. 26) &amp; <em>"After the Battle"</em> (Ex. 27), a 20,000× parallel-band zoom
+              (Ex. 33), and the <span class="math-inline">ε = 10<sup>−8</sup></span> bifurcation
+              (Ex. 35).
+            </p>
+            <div class="ex-link-row">
+              <a class="ex-jump" href="index.html#ex=14">Ex. 14</a>
+              <a class="ex-jump" href="index.html#ex=20">Ex. 20 (30×)</a>
+              <a class="ex-jump" href="index.html#ex=26">Ex. 26</a>
+              <a class="ex-jump" href="index.html#ex=33">Ex. 33 (20k×)</a>
+              <a class="ex-jump" href="index.html#ex=35">Ex. 35 (ε)</a>
+            </div>
+          </div>
+
+          <div class="info-card">
+            <h4>Complex Plane Slices <span class="badge">Ex. 36–41</span></h4>
+            <p>
+              Drops the restriction to real coefficients, projecting 4D complex basins in
+              <span class="math-inline">ℂ<sup>2</sup></span> onto 2D slices by fixing
+              <code>s = 0</code> (complex <code>r</code>-plane) or <code>r = 0</code> (complex
+              <code>s</code>-plane) for <code>x³ − 1</code>, <code>x⁴ − 1</code>, and
+              <code>x⁴ + x² + 1</code>, plus B&amp;W iteration-parity contours (Ex. 40–41).
+            </p>
+            <div class="ex-link-row">
+              <a class="ex-jump" href="index.html#ex=36">Ex. 36</a>
+              <a class="ex-jump" href="index.html#ex=38">Ex. 38</a>
+              <a class="ex-jump" href="index.html#ex=39">Ex. 39</a>
+              <a class="ex-jump" href="index.html#ex=41">Ex. 41</a>
+            </div>
+          </div>
+
+          <div class="info-card">
+            <h4>Fröberg Alternative Form <span class="badge">Ex. 42</span></h4>
+            <p>
+              Re-runs Example 38 (<code>x⁴ − 1</code>, complex <code>r</code>-plane with
+              <code>s = 0</code>) using Fröberg's unshifted remainder <code>u'x + v'</code>.
+              Although the six fixed points are unchanged, the global basins reorganize into a
+              starburst geometry with radically different boundaries.
+            </p>
+            <div class="ex-link-row">
+              <a class="ex-jump" href="index.html#ex=42">Ex. 42 (Fröberg)</a>
+              <a class="ex-jump" href="index.html#ex=38">Compare Ex. 38</a>
+            </div>
+          </div>
+        </div>
+
+        <h3 id="report-errata">Caption Errata Corrected in This Interactive Edition</h3>
+        <p>
+          While transcribing and mathematically verifying all 42 plates against the exact quadratic
+          factors (zero-remainder test <code>|b₀| + |b₁| &lt; 10⁻¹⁰</code>), five minor printing
+          typos in the 1993 captions were identified and noted in the app's inspector card:
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 90px;">Example</th>
+                <th>1993 Printed Caption</th>
+                <th>Verified Mathematical Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono"><a href="index.html#ex=3">Ex. 3, 4, 26, 27</a></td>
+                <td>Fixed points printed as <code>(0.616, −1)</code> and <code>(−1.616, −1)</code></td>
+                <td>Exact golden-ratio roots give <code>0.5(√5 − 1) ≈ 0.6180</code> and <code>−0.5(1 + √5) ≈ −1.6180</code>.</td>
+              </tr>
+              <tr>
+                <td class="mono"><a href="index.html#ex=16">Ex. 16</a></td>
+                <td><code>x² − 1</code> listed with fixed point <code>(0, 0)</code></td>
+                <td>Actual fixed point is <code>(0, 1)</code> (matching the plotted white basin).</td>
+              </tr>
+              <tr>
+                <td class="mono"><a href="index.html#ex=25">Ex. 25</a></td>
+                <td>Polynomial printed as <code>x⁸ − 4x⁶ + 6x² − 4x² + 1</code></td>
+                <td>Exact expansion of <code>(x² − 1)⁴</code> has <code>+ 6x⁴</code>.</td>
+              </tr>
+              <tr>
+                <td class="mono"><a href="index.html#ex=32">Ex. 32</a></td>
+                <td>Color labels for <code>(3, −2)</code> and <code>(−3, −2)</code> swapped in legend</td>
+                <td>Blue corresponds to <code>(+3, −2)</code> and green to <code>(−3, −2)</code> in the plotted figure.</td>
+              </tr>
+              <tr>
+                <td class="mono"><a href="index.html#ex=34">Ex. 34</a></td>
+                <td>Color labels for <code>(2, −1)</code> and <code>(−2, −1)</code> swapped in legend</td>
+                <td>Blue corresponds to <code>(+2, −1)</code> and green to <code>(−2, −1)</code> in the plotted figure.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="references">Original References (Page 48 of Report)</h3>
+        <ul class="ref-list">
+          <li>Barnsley, M. F. (1988) <em>Fractals Everywhere</em>, Academic Press, Boston.</li>
+          <li>Becker, K.-H. and Dörfler, M. (1989) <em>Dynamical Systems and Fractals</em>, Cambridge University Press, Cambridge.</li>
+          <li>Berkey, D. and Blanchard, P. (1992) <em>Calculus</em>, Saunders College Publishing, Fort Worth.</li>
+          <li>Devaney, R. L. (1989) <em>An Introduction to Chaotic Dynamical Systems</em>, Addison-Wesley, Reading, Mass.</li>
+          <li>Ellis, R. and Gulick, D. (1990) <em>Calculus with Analytic Geometry</em>, Harcourt Brace Jovanovich, San Diego.</li>
+          <li>Fröberg, C.-E. (1972) <em>Introduction to Numerical Analysis</em>, Addison-Wesley, Reading, Mass.</li>
+          <li>Mathews, J. H. (1987) <em>Numerical Methods for Computer Science, Engineering and Mathematics</em>, Prentice-Hall, New Jersey.</li>
+          <li>Peitgen, H.-O. and Richter, P. H. (1986) <em>The Beauty of Fractals — Images of Complex Dynamical Systems</em>, Springer, Berlin.</li>
+          <li>Peitgen, H.-O. and Saupe, D. (Eds) (1988) <em>The Science of Fractal Images</em>, Springer, New York.</li>
+        </ul>
+      </section>
+
+      <footer class="doc-footer">
+        <span>Bairstow's Basins · Interactive Companion to VUT Technical Report 25 MATH 4 (1993)</span>
+        <span class="doc-nav-links">
+          <a class="nav-pill" href="index.html">Interactive Viewer</a>
+          <a class="nav-pill" href="walkthrough.html">Implementation Walkthrough →</a>
+        </span>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Complete technical walkthrough of the Bairstow's Basins interactive Float64 fractal viewer: architecture, numerical engine, Web Worker pool, polynomial parser, palettes, UI, and test suite." />
+  <title>Implementation Walkthrough — Bairstow's Basins</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="docs.css" />
+</head>
+<body>
+  <header class="doc-topbar">
+    <div class="doc-topbar-inner">
+      <a class="doc-brand" href="index.html">
+        <span class="brand-badge">25M4</span>
+        <span>
+          <span class="doc-brand-title">Bairstow's Basins</span>
+          <span class="doc-brand-sub">Alan R. Glasson · VUT Report (1993)</span>
+        </span>
+      </a>
+      <nav class="doc-nav-links" aria-label="Site navigation">
+        <a class="nav-pill primary" href="index.html">← Open Interactive Viewer</a>
+        <a class="nav-pill" href="bairstow.html">Algorithm &amp; Report</a>
+        <a class="nav-pill active" href="walkthrough.html" aria-current="page">Implementation Walkthrough</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-layout">
+    <aside class="doc-toc" aria-label="Table of contents">
+      <p class="doc-toc-title">Walkthrough Sections</p>
+      <ul>
+        <li><a href="#architecture">1. System Architecture</a></li>
+        <li><a class="toc-sub" href="#module-map">Module Directory Map</a></li>
+        <li><a href="#math-engine">2. Float64 Bairstow Engine</a></li>
+        <li><a class="toc-sub" href="#numerical-stability">Edge Cases &amp; Precision</a></li>
+        <li><a href="#poly-lab">3. Parser &amp; Root Discovery</a></li>
+        <li><a href="#worker-renderer">4. Parallel Worker Renderer</a></li>
+        <li><a class="toc-sub" href="#recolor-cache">Zero-Copy &amp; Instant Recolor</a></li>
+        <li><a href="#palettes-modes">5. Palettes &amp; Shading Modes</a></li>
+        <li><a href="#catalogue-ex35">6. 42-Example Catalogue</a></li>
+        <li><a href="#viewport-ui">7. Viewport, Overlay &amp; State</a></li>
+        <li><a href="#verification">8. Verification Test Suite</a></li>
+      </ul>
+    </aside>
+
+    <main class="doc-article">
+      <header class="doc-hero">
+        <span class="hero-kicker">Architecture &amp; Code Walkthrough</span>
+        <h1>Implementation Walkthrough</h1>
+        <p>
+          A module-by-module tour of how <strong>Bairstow's Basins</strong> reproduces all 42
+          examples from the 1993 Technical Report at interactive frame rates in a zero-dependency,
+          build-free browser application powered by native ES modules and double-precision Web Workers.
+        </p>
+        <div class="hero-meta">
+          <span><strong>Stack:</strong> Vanilla ES Modules + HTML5 Canvas</span>
+          <span><strong>Precision:</strong> IEEE-754 Float64</span>
+          <span><strong>Concurrency:</strong> Module Web Worker Pool</span>
+          <span><strong>Dependencies:</strong> 0 (Static GitHub Pages)</span>
+        </div>
+      </header>
+
+      <!-- =================================================================== -->
+      <!-- SECTION 1: SYSTEM ARCHITECTURE                                      -->
+      <!-- =================================================================== -->
+      <section class="doc-section" id="architecture">
+        <h2><span class="section-num">01</span> System Architecture</h2>
+        <p>
+          A core design constraint was <strong>scientific fidelity without build tooling</strong>:
+          reproducing deep zooms like Example 33 (20,000×) and sensitive perturbations like
+          Example 35 (<code>ε = 10⁻⁸</code>) requires full 64-bit floating-point arithmetic,
+          ruling out standard WebGL <code>float32</code> fragment shaders (which lose precision
+          around 10⁻⁶). Instead, the viewer runs tight, zero-allocation Float64 loops across a
+          multi-threaded Web Worker pool while keeping the UI thread responsive at 60 fps.
+        </p>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 760 270" width="760" height="270" role="img" aria-label="Architecture diagram showing main.js coordinating UIControls, ViewportController, OverlayRenderer, FractalRenderer, and the Web Worker Pool">
+            <defs>
+              <marker id="warr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#e5b842" />
+              </marker>
+              <marker id="tarr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+              </marker>
+            </defs>
+
+            <!-- Main orchestrator -->
+            <rect x="270" y="14" width="220" height="58" rx="9" fill="#1a202c" stroke="#e5b842" stroke-width="1.8" />
+            <text x="380" y="37" text-anchor="middle" fill="#e5b842" font-family="ui-monospace, monospace" font-size="12" font-weight="700">js/main.js</text>
+            <text x="380" y="56" text-anchor="middle" fill="#9aa8bf" font-size="11">App State · Hash URL · Shortcuts</text>
+
+            <!-- Left branch: UI & Presets -->
+            <line x1="270" y1="43" x2="178" y2="112" stroke="#e5b842" stroke-width="1.5" marker-end="url(#warr)" />
+            <rect x="18" y="114" width="175" height="62" rx="8" fill="#1a202c" stroke="#36445d" />
+            <text x="105" y="136" text-anchor="middle" fill="#e8edf5" font-family="ui-monospace, monospace" font-size="11" font-weight="700">js/ui/controls.js</text>
+            <text x="105" y="154" text-anchor="middle" fill="#9aa8bf" font-size="10.5">Catalogue · Inspector · Toolbar</text>
+            <text x="105" y="168" text-anchor="middle" fill="#6c7a91" font-size="10">uses presets/examples.js</text>
+
+            <!-- Center-left: Viewport & Overlay -->
+            <line x1="340" y1="72" x2="295" y2="112" stroke="#e5b842" stroke-width="1.5" marker-end="url(#warr)" />
+            <rect x="208" y="114" width="175" height="62" rx="8" fill="#1a202c" stroke="#36445d" />
+            <text x="295" y="136" text-anchor="middle" fill="#e8edf5" font-family="ui-monospace, monospace" font-size="11" font-weight="700">viewport.js + overlay.js</text>
+            <text x="295" y="154" text-anchor="middle" fill="#9aa8bf" font-size="10.5">Pan · Zoom · Pinch · VGA</text>
+            <text x="295" y="168" text-anchor="middle" fill="#6c7a91" font-size="10">Axes · Fixed Pts · Orbits</text>
+
+            <!-- Center-right: Polynomial Lab -->
+            <line x1="420" y1="72" x2="475" y2="112" stroke="#e5b842" stroke-width="1.5" marker-end="url(#warr)" />
+            <rect x="398" y="114" width="160" height="62" rx="8" fill="#1a202c" stroke="#36445d" />
+            <text x="478" y="136" text-anchor="middle" fill="#e8edf5" font-family="ui-monospace, monospace" font-size="11" font-weight="700">math/polynomial.js</text>
+            <text x="478" y="154" text-anchor="middle" fill="#9aa8bf" font-size="10.5">Recursive Parser</text>
+            <text x="478" y="168" text-anchor="middle" fill="#6c7a91" font-size="10">Aberth–Ehrlich Factors</text>
+
+            <!-- Right branch: Renderer -->
+            <line x1="490" y1="43" x2="640" y2="112" stroke="#e5b842" stroke-width="1.5" marker-end="url(#warr)" />
+            <rect x="572" y="114" width="170" height="62" rx="8" fill="#1a202c" stroke="#38bdf8" stroke-width="1.4" />
+            <text x="657" y="136" text-anchor="middle" fill="#38bdf8" font-family="ui-monospace, monospace" font-size="11" font-weight="700">engine/renderer.js</text>
+            <text x="657" y="154" text-anchor="middle" fill="#9aa8bf" font-size="10.5">2-Pass Tile Queue</text>
+            <text x="657" y="168" text-anchor="middle" fill="#6c7a91" font-size="10">Raw Cache · PNG Export</text>
+
+            <!-- Workers -->
+            <line x1="657" y1="176" x2="657" y2="206" stroke="#38bdf8" stroke-width="1.5" marker-end="url(#tarr)" />
+            <rect x="348" y="208" width="394" height="50" rx="8" fill="#11151e" stroke="#38bdf8" stroke-dasharray="4 3" />
+            <text x="545" y="229" text-anchor="middle" fill="#38bdf8" font-family="ui-monospace, monospace" font-size="11" font-weight="700">Web Worker Pool (2–12× engine/worker.js)</text>
+            <text x="545" y="246" text-anchor="middle" fill="#9aa8bf" font-size="10.5">Float64 math/bairstow.js + math/palettes.js → Transferable Buffers</text>
+
+            <!-- Shared math arrow -->
+            <rect x="18" y="208" width="305" height="50" rx="8" fill="#11151e" stroke="#36445d" />
+            <text x="170" y="229" text-anchor="middle" fill="#34d399" font-family="ui-monospace, monospace" font-size="11" font-weight="700">Dual Canvas Stage (index.html)</text>
+            <text x="170" y="246" text-anchor="middle" fill="#9aa8bf" font-size="10.5">#fractal-canvas (ImageData) + #overlay-canvas (HiDPI 2D)</text>
+          </svg>
+          <p class="diagram-caption">
+            Clean separation of concerns: pure math modules run identically on the main thread (live hover/orbit tracing &amp; tests) and inside module Web Workers (parallel pixel rendering).
+          </p>
+        </div>
+
+        <h3 id="module-map">Module Directory Map</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Lines</th>
+                <th>Responsibility</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono">index.html / styles.css</td>
+                <td class="mono">261 / 1042</td>
+                <td>Collapsible sidebar shell, 42-example inspector, top instrument toolbar, dual-canvas stage, and status telemetry bar.</td>
+              </tr>
+              <tr>
+                <td class="mono">js/main.js</td>
+                <td class="mono">679</td>
+                <td>Central application state, URL hash serialization/deserialization, keyboard shortcuts, and coordination of all controllers.</td>
+              </tr>
+              <tr>
+                <td class="mono">js/math/bairstow.js</td>
+                <td class="mono">544</td>
+                <td>Float64 real &amp; complex Bairstow iterators (Mathews &amp; Fröberg), synthetic remainder evaluators, factor matchers, and orbit tracer.</td>
+              </tr>
+              <tr>
+                <td class="mono">js/math/polynomial.js</td>
+                <td class="mono">505</td>
+                <td>Recursive-descent polynomial parser, Unicode pretty-printer, Aberth–Ehrlich complex root finder, and quadratic factor enumerator.</td>
+              </tr>
+              <tr>
+                <td class="mono">js/math/palettes.js</td>
+                <td class="mono">493</td>
+                <td>10 color schemes, 5 shading/coloring modes, and fast packed <code>Uint32</code> ABGR pixel color mapping.</td>
+              </tr>
+              <tr>
+                <td class="mono">js/engine/renderer.js</td>
+                <td class="mono">360</td>
+                <td>Web Worker pool manager, 2-pass progressive tile scheduling, cancellation via <code>jobId</code>, raw recolor cache, and offscreen PNG export.</td>
+              </tr>
+              <tr>
+                <td class="mono">js/engine/worker.js</td>
+                <td class="mono">175</td>
+                <td>Module Web Worker evaluating horizontal strips across real <code>(r, s)</code>, <code>ℂ r-plane</code>, and <code>ℂ s-plane</code> slices.</td>
+              </tr>
+              <tr>
+                <td class="mono">js/presets/examples.js</td>
+                <td class="mono">918</td>
+                <td>Complete 42-example catalogue across 4 chapters, exact algebraic constants, 1993 errata notes, and dynamic Example 35 builder.</td>
+              </tr>
+              <tr>
+                <td class="mono">js/ui/viewport.js</td>
+                <td class="mono">399</td>
+                <td>Math ↔ CSS coordinate mapping, Report Frame / Full Bleed / VGA 640×480 sizing, pan, cursor-centered wheel zoom, box zoom, and touch pinch.</td>
+              </tr>
+              <tr>
+                <td class="mono">js/ui/overlay.js</td>
+                <td class="mono">300</td>
+                <td>HiDPI vector overlay rendering smart coordinate axes, high-contrast fixed-point rings, gold Bairstow orbit paths, and zoom marquees.</td>
+              </tr>
+              <tr>
+                <td class="mono">js/ui/controls.js</td>
+                <td class="mono">618</td>
+                <td>Sidebar catalogue filter/search, live factor color pickers, palette grid, Example 35 <code>ε</code> slider, export menu, and cursor telemetry.</td>
+              </tr>
+              <tr>
+                <td class="mono">tests/test.html</td>
+                <td class="mono">266</td>
+                <td>Self-contained browser test suite running 11 mathematical and algorithmic assertions against the real modules.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- SECTION 2: FLOAT64 BAIRSTOW MATH ENGINE                             -->
+      <!-- =================================================================== -->
+      <section class="doc-section" id="math-engine">
+        <h2><span class="section-num">02</span> Float64 Bairstow Math Engine (<code>js/math/bairstow.js</code>)</h2>
+        <p>
+          Every rendered frame executes millions of Bairstow iterations. To eliminate garbage
+          collection pauses in the inner loops, both <code>iterateReal()</code> and
+          <code>iterateComplex()</code> write into caller-supplied reusable result structs
+          (zero heap allocations per pixel) and fuse the two synthetic-division recurrences
+          (Eqs. 5 &amp; 7) into a single descending loop over the ascending coefficient array
+          <code>coeffs[0..m]</code>:
+        </p>
+
+<pre><code>for (let k = m; k &gt;= 1; k--) {
+  const bk = coeffs[k] + r * bNext1 + s * bNext2;
+  const ck = bk        + r * cNext1 + s * cNext2;
+  bNext2 = bNext1; bNext1 = bk;
+  cNext3 = cNext2; cNext2 = cNext1; cNext1 = ck;
+}
+const b1 = bNext1;
+const b0 = coeffs[0] + r * b1 + s * bNext2;
+
+const j00 = froberg ? c1 - b1 : c1;   // Mathews (Std) vs Fröberg (Alt)
+const D   = j00 * c3 - c2 * c2;
+const dr  = (b1 * c2 - b0 * c3) / D;
+const ds  = (b0 * c2 - b1 * j00) / D;</code></pre>
+
+        <p>
+          Notice how cleanly Fröberg's alternative remainder formulation integrates into the exact
+          same loop: toggling <code>froberg</code> simply swaps <code>c1</code> for
+          <code>c1 - b1</code> in the Jacobian top-left entry <code>j00</code>, allowing users to
+          flip between Mathews and Fröberg live on <em>any</em> of the 42 examples (press <code>M</code>).
+        </p>
+
+        <h3 id="numerical-stability">Numerical Edge Cases &amp; High-Multiplicity Safeguards</h3>
+        <div class="card-grid">
+          <div class="info-card">
+            <h4>Scale-Aware Singularity Detection</h4>
+            <p>
+              Instead of only checking <code>D === 0</code>, the engine compares
+              <code>|D| ≤ 1e-14 * dScale</code> while <code>remMag &gt; 1e-10</code>, cleanly
+              catching exact breakdown curves like Example 14's <code>r² + 1 = 2s</code> and
+              Example 22's <code>r² = 2[s ± √(2s − 1)]</code> without false positives near roots.
+            </p>
+          </div>
+          <div class="info-card">
+            <h4>High-Multiplicity Roots (Ex. 13, 25)</h4>
+            <p>
+              At multiple roots (such as <code>x⁵</code> in Ex. 13 or <code>(x² − 1)⁴</code> in
+              Ex. 25), the Jacobian vanishes <em>at</em> the fixed point and convergence slows to
+              linear. An additional machine-epsilon remainder check (<code>remMag ≤ remEps</code>)
+              confirms convergence before cancellation noise triggers a spurious singularity.
+            </p>
+          </div>
+          <div class="info-card">
+            <h4>Smith's Overflow-Safe Complex Division</h4>
+            <p>
+              In <code>iterateComplex()</code>, dividing <code>(nr, ns)</code> by complex
+              <code>D = dRe + i·dIm</code> uses Smith's algorithm (scaling by <code>q = dIm/dRe</code>
+              or <code>dRe/dIm</code> depending on which magnitude is larger), preventing spurious
+              <code>Infinity/NaN</code> overflow when iterates spike near singular surfaces.
+            </p>
+          </div>
+          <div class="info-card">
+            <h4>Interactive Orbit Tracer</h4>
+            <p>
+              <code>traceOrbit()</code> runs the identical real or complex iteration on the main
+              thread, recording every iterate <code>(rₙ, sₙ)</code> so hovering or
+              <code>Alt+Click</code>ing plots the exact trajectory directly over the fractal canvas.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- SECTION 3: POLYNOMIAL PARSER & AUTOMATIC FACTOR DISCOVERY           -->
+      <!-- =================================================================== -->
+      <section class="doc-section" id="poly-lab">
+        <h2><span class="section-num">03</span> Custom Polynomial Parser &amp; Factor Discovery (<code>js/math/polynomial.js</code>)</h2>
+        <p>
+          In the <strong>Explore &amp; Custom</strong> tab, users can type arbitrary polynomials in
+          standard notation (<code>x^5 - 2x^3 + x - 1</code>), Unicode superscripts
+          (<code>x⁶ − 3x⁴ + 3x² − 1</code>), factored/parenthesized form
+          (<code>(x^2 - 1)^4</code> or <code>(x^2 - 1)(x^2 - 9)</code>), or descending comma-separated
+          coefficients (<code>1, 0, -5, 0, 4</code>).
+        </p>
+
+        <ol class="step-list">
+          <li>
+            <span class="step-num">1</span>
+            <div>
+              <strong>Recursive-Descent Expression Parser:</strong>
+              <code>parsePolynomial()</code> normalizes Unicode minus signs and superscripts,
+              tokenizes numbers (including scientific notation like <code>1e-8</code>), operators,
+              and implicit multiplication (<code>2x</code>, <code>(x-1)(x+1)</code>), and evaluates
+              polynomial arithmetic (<code>polyAdd</code>, <code>polyMul</code>, binary-exponentiation
+              <code>polyPow</code>) up to degree 16.
+            </div>
+          </li>
+          <li>
+            <span class="step-num">2</span>
+            <div>
+              <strong>Aberth–Ehrlich Simultaneous Root Finder:</strong>
+              To automatically color basins for a user's custom polynomial, we must first know all
+              of its quadratic factors. <code>findRoots()</code> factors out exact <code>x = 0</code>
+              roots, normalizes the remaining polynomial to monic form, places initial guesses on
+              an asymmetric circle of Cauchy radius <code>1 + max|aₖ|</code> centered at
+              <code>−aₙ₋₁/n</code>, and runs up to 500 cubic-order Aberth–Ehrlich sweeps.
+            </div>
+          </li>
+          <li>
+            <span class="step-num">3</span>
+            <div>
+              <strong>Pairwise Quadratic Factor Enumeration:</strong>
+              <code>discoverQuadraticFactors(coeffs, realOnly)</code> pairs every combination
+              <code>(zᵢ, zⱼ)</code> via Vieta's relations
+              <code>r = zᵢ + zⱼ</code> and <code>s = −zᵢzⱼ</code>, filters to real factors when
+              in the real <code>(r, s)</code> slice, deduplicates clustered factors within
+              <code>10⁻³</code>, and sorts them deterministically (highest <code>s</code> "sky"
+              factor first) before assigning palette slots.
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- SECTION 4: PARALLEL WEB WORKER RENDERER                             -->
+      <!-- =================================================================== -->
+      <section class="doc-section" id="worker-renderer">
+        <h2><span class="section-num">04</span> Parallel Web Worker Tile Renderer (<code>js/engine/renderer.js</code> &amp; <code>worker.js</code>)</h2>
+        <p>
+          <code>FractalRenderer</code> spawns a persistent pool of module Web Workers sized to
+          <code>clamp(navigator.hardwareConcurrency || 4, 2, 12)</code>. Every render increments a
+          monotonic <code>jobId</code> and flushes the tile queue, immediately superseding stale
+          in-flight frames when the user pans, zooms, or drags the Example 35 slider.
+        </p>
+
+        <h3>2-Pass Progressive Refinement</h3>
+        <ul>
+          <li>
+            <strong>Pass 1 (Fast Preview):</strong> Computes the frame at <strong>1/4 linear
+            resolution</strong> (16× fewer pixels) split across up to 4 tiles, then upscales crisply
+            (<code>imageSmoothingEnabled = false</code>) onto the main canvas. During active pan,
+            wheel zoom, or slider dragging, <code>ViewportController</code> requests
+            <code>previewOnly: true</code> throttled to ~45 ms so navigation stays silky-smooth.
+          </li>
+          <li>
+            <strong>Pass 2 (Full Float64 Refinement):</strong> Slices the full canvas into
+            <code>workerCount × 3</code> horizontal strips and paints each completed strip directly
+            into <code>#fractal-canvas</code> via dirty-rect <code>putImageData()</code>, driving
+            the gold progress bar in the status strip.
+          </li>
+        </ul>
+
+        <h3 id="recolor-cache">Zero-Copy Transferables &amp; Sub-5 ms Recoloring</h3>
+        <p>
+          Each worker computes three compact typed arrays per strip and transfers ownership back to
+          the main thread with zero memory copying:
+        </p>
+        <pre><code>self.postMessage(
+  { jobId, pass, tileId, width, yStart, yEnd, pixels, basins, iters },
+  [pixels.buffer, basins.buffer, iters.buffer]  // Transferable ownership
+);</code></pre>
+        <p>
+          Once Pass 2 completes, <code>FractalRenderer</code> caches the full-resolution
+          <code>basins: Int8Array</code> (factor index, or <code>-1</code> diverged, <code>-2</code>
+          singular, <code>-3</code> unmatched) and <code>iters: Uint16Array</code> buffers. When
+          the user switches between any of the 10 color palettes, edits an individual factor's color
+          swatch, or changes shading modes (e.g. Flat → Shaded → Iter Heatmap),
+          <code>recolorCached()</code> remaps the cached buffers in a single tight pass in
+          <strong>under 5 ms</strong> without re-running a single Bairstow iteration.
+        </p>
+        <p>
+          For high-resolution PNG downloads (<code>Current</code>, <code>VGA 640×480 / 480²</code>,
+          <code>HD 1600px</code>, or <code>Ultra 2560px</code>), <code>renderOffscreen()</code>
+          spins up a temporary worker pool targeting a detached canvas, exports a lossless data URL,
+          and terminates the export workers cleanly on completion.
+        </p>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- SECTION 5: PALETTES & SHADING MODES                                 -->
+      <!-- =================================================================== -->
+      <section class="doc-section" id="palettes-modes">
+        <h2><span class="section-num">05</span> Color Schemes &amp; Shading Modes (<code>js/math/palettes.js</code>)</h2>
+        <p>
+          Pixels are written straight into a <code>Uint32Array</code> view over
+          <code>ImageData.data.buffer</code> using little-endian ABGR packing
+          (<code>(a &lt;&lt; 24) | (b &lt;&lt; 16) | (g &lt;&lt; 8) | r</code>). Before looping
+          over a tile, <code>preparePaletteContext()</code> pre-resolves every factor's RGB and
+          packed <code>Uint32</code> color under the active scheme so the hot pixel loop avoids
+          string lookups or object allocations.
+        </p>
+        <div class="card-grid">
+          <div class="info-card">
+            <h4>10 Curated Color Schemes</h4>
+            <p>
+              <code>1993 VGA Original</code> (default), <code>Modern Editorial</code>,
+              <code>1993 Report Print</code>, <code>Oceanic Reef</code>, <code>Sunset Terracotta</code>,
+              <code>Synthwave Neon</code>, <code>Obsidian &amp; Gold</code>,
+              <code>Botanical Earth</code>, <code>Colorblind-Safe (Okabe–Ito)</code>, and
+              <code>Monochrome Sepia</code>. Cycle live with <code>C</code>.
+            </p>
+          </div>
+          <div class="info-card">
+            <h4>5 Visualization Modes</h4>
+            <p>
+              <strong>Flat Basins</strong> (authentic report plates), <strong>Shaded Basins</strong>
+              (logarithmic iteration shading with subtle cosine ripples &amp; dark-scheme lift),
+              <strong>Ex. 2 Banded</strong> (3-stop cyclic grey bands on one basin),
+              <strong>Iter Contours</strong> (B&amp;W parity rings for Ex. 40–41), and
+              <strong>Iter Heatmap</strong> (smooth tri-phase cosine spectrum).
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- SECTION 6: 42-EXAMPLE CATALOGUE & EXAMPLE 35                        -->
+      <!-- =================================================================== -->
+      <section class="doc-section" id="catalogue-ex35">
+        <h2><span class="section-num">06</span> Complete 42-Example Catalogue &amp; Dynamic ε Bifurcation (<code>js/presets/examples.js</code>)</h2>
+        <p>
+          All 42 figures from Technical Report 25 MATH 4 are encoded with their exact ascending
+          polynomial coefficients, exact algebraic fixed points (using full Float64 <code>Math.SQRT2</code>,
+          <code>Math.sqrt(3)</code>, and golden-ratio <code>φ</code>), original viewing windows,
+          tuned <code>maxIter</code>/<code>tol</code> settings, cross-referenced related examples,
+          and Glasson's commentary.
+        </p>
+
+        <div class="callout green">
+          <div class="callout-title">Dynamic Perturbation Engine — Example 35</div>
+          <p>
+            For <a href="index.html#ex=35">Example 35</a>,
+            <code>p(x) = x⁴ − (2 + 4ε + ε²)x² + 1</code> has roots <code>±α, ±1/α</code> where
+            <code>α + 1/α = 2 + ε</code>. When the user drags the logarithmic <code>ε</code> slider
+            from <code>10⁻¹⁰</code> (nearly Example 22) up to <code>1</code> (morphing into
+            Example 32), <code>buildExample35Params(eps)</code> recomputes the exact 6 quadratic
+            factors analytically and dynamically shrinks both <code>matchRadius</code>
+            (<code>0.42 × sep</code>) and <code>tol</code> (<code>1e-4 × sep</code>) so the four
+            clustered fixed points around <code>(0, 1)</code> — separated by only
+            <code>2√ε = 2×10⁻⁴</code> at the report's <code>ε = 10⁻⁸</code> — stay cleanly
+            resolved without ever colliding.
+          </p>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- SECTION 7: VIEWPORT, OVERLAY & STATE PERSISTENCE                    -->
+      <!-- =================================================================== -->
+      <section class="doc-section" id="viewport-ui">
+        <h2><span class="section-num">07</span> Viewport, Dual-Canvas Overlay &amp; URL State</h2>
+        <ul>
+          <li>
+            <strong>Dual-Canvas Stage (<code>viewport.js</code> + <code>overlay.js</code>):</strong>
+            <code>#fractal-canvas</code> holds the rasterized Float64 pixels (capped at 1280 px
+            interactive or locked to authentic 1993 VGA <code>640×480</code> / <code>480×480</code>),
+            while a stacked HiDPI <code>#overlay-canvas</code> draws crisp coordinate grids,
+            scientific-notation tick labels, high-contrast fixed-point targets, Shift+Drag box-zoom
+            marquees, and gold orbit trajectories without touching or re-rendering the fractal
+            bitmap.
+          </li>
+          <li>
+            <strong>Rich Input Handling:</strong> Supports drag-to-pan, cursor-centered wheel zoom
+            with debounced full-resolution commit, double-click zoom (<code>Shift+dblclick</code>
+            zooms out), two-finger touch pinch-zoom, <code>Shift+Drag</code> aspect-locked box zoom,
+            a 50-step zoom history stack (<code>[</code> / <code>]</code>), and full keyboard
+            shortcuts.
+          </li>
+          <li>
+            <strong>Hash-Based Deep Links (<code>main.js</code>):</strong> Every navigation or
+            setting change updates <code>location.hash</code> via <code>history.replaceState</code>
+            (encoding <code>ex</code> or <code>poly</code>, <code>algo</code>, <code>slice</code>,
+            <code>scheme</code>, <code>mode</code>, and 10-digit precision <code>win</code> bounds),
+            making any custom zoom, palette, or Fröberg comparison immediately shareable via the
+            <strong>Share</strong> button.
+          </li>
+        </ul>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- SECTION 8: AUTOMATED VERIFICATION SUITE                             -->
+      <!-- =================================================================== -->
+      <section class="doc-section" id="verification">
+        <h2><span class="section-num">08</span> Automated Mathematical Verification (<code>tests/test.html</code>)</h2>
+        <p>
+          Rather than relying solely on visual inspection, the project includes a browser-native
+          verification suite that imports the live ES modules directly and checks 11 quantitative
+          properties derived from the 1993 report:
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 52px;">#</th>
+                <th>Verification Check</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td class="mono">01</td><td>Catalogue completeness: all 42 IDs present with valid windows and ≥ 2 factors.</td></tr>
+              <tr><td class="mono">02</td><td>Exact divisibility across all 42 examples: every real &amp; complex fixed point satisfies <code>|b₀| + |b₁| &lt; 10⁻¹⁰</code>.</td></tr>
+              <tr><td class="mono">03</td><td>Example 9 analytic jump: <code>(1 − ε, ε)</code> steps to <code>(2, 2ε + ε²)</code> and converges to <code>(2, −1)</code> in 2 iterations.</td></tr>
+              <tr><td class="mono">04</td><td>Example 10 analytic jump: <code>(1 + ε, 0)</code> converges to <code>(0, 0)</code> in 2 iterations.</td></tr>
+              <tr><td class="mono">05</td><td>Example 14 singularity locus: detects <code>STATUS_SINGULAR</code> on <code>r² + 1 = 2s</code> at <code>(1, 1)</code> and <code>(0, 0.5)</code>.</td></tr>
+              <tr><td class="mono">06</td><td>Example 22 singularity locus: detects <code>STATUS_SINGULAR</code> at <code>(√2, 1)</code> on <code>r² = 2[s + √(2s − 1)]</code>.</td></tr>
+              <tr><td class="mono">07</td><td>High-multiplicity convergence: Ex. 13 (<code>x⁵</code>) and Ex. 25 (<code>(x² − 1)⁴</code>) converge cleanly without false breakdown.</td></tr>
+              <tr><td class="mono">08</td><td>Example 33 (20,000× zoom): resolves ≥ 5 distinct parallel basin bands across the narrow window in Float64.</td></tr>
+              <tr><td class="mono">09</td><td>Example 35 (<code>ε = 10⁻⁸</code>): resolves all 6 basins despite <code>2×10⁻⁴</code> fixed-point separation.</td></tr>
+              <tr><td class="mono">10</td><td>Example 38 vs. Example 42: both reach all 6 complex factors of <code>x⁴ − 1</code> while Fröberg produces genuinely distinct basins.</td></tr>
+              <tr><td class="mono">11</td><td>Polynomial parser &amp; Aberth–Ehrlich discovery: expands <code>(x² − 1)⁴</code> and recovers exact real &amp; complex quadratic factors.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="ex-link-row">
+          <a class="nav-pill primary" href="tests/test.html">Run Automated Test Suite →</a>
+          <a class="ex-jump" href="index.html#ex=33">Try Ex. 33 (20,000×)</a>
+          <a class="ex-jump" href="index.html#ex=35">Try Ex. 35 (ε Slider)</a>
+          <a class="ex-jump" href="index.html#ex=42">Try Ex. 42 (Fröberg)</a>
+        </div>
+      </section>
+
+      <footer class="doc-footer">
+        <span>Bairstow's Basins · Zero-Dependency ES Module Implementation</span>
+        <span class="doc-nav-links">
+          <a class="nav-pill" href="bairstow.html">← Algorithm &amp; Report Summary</a>
+          <a class="nav-pill primary" href="index.html">Open Interactive Viewer</a>
+        </span>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>
