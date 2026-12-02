@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#0d1016"/>
+  <rect x="2" y="2" width="60" height="60" rx="12" fill="none" stroke="#e5b842" stroke-width="3"/>
+  <!-- Four stylized Bairstow attraction basins meeting at the saddle -->
+  <path d="M12 12 H30 C30 22 22 30 12 30 Z" fill="#e5b842"/>
+  <path d="M52 12 V30 C42 30 34 22 34 12 Z" fill="#5ba4ef"/>
+  <path d="M12 52 V34 C22 34 30 42 30 52 Z" fill="#ef5b6c"/>
+  <path d="M52 52 H34 C34 42 42 34 52 34 Z" fill="#34d399"/>
+  <circle cx="32" cy="32" r="5.5" fill="#0d1016" stroke="#e8edf5" stroke-width="2.5"/>
+</svg>
