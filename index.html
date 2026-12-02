@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bairstow's Basins — Interactive Fractal Viewer (1993 Technical Report)</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <!-- Collapsible Left Sidebar -->
+    <aside class="sidebar" id="sidebar" aria-label="Fractal controls and catalogue">
+      <header class="brand-header">
+        <div class="brand-badge" title="Technical Report 25 MATH 4 — February 1993">25M4</div>
+        <div class="brand-text">
+          <h1>Bairstow's Basins</h1>
+          <p>Alan R. Glasson · VUT Report (1993)</p>
+        </div>
+        <div class="stepper">
+          <button id="btn-prev-ex" class="icon-btn" title="Previous example (←)" aria-label="Previous example">‹</button>
+          <span id="stepper-label" class="stepper-label">1 / 42</span>
+          <button id="btn-next-ex" class="icon-btn" title="Next example (→)" aria-label="Next example">›</button>
+        </div>
+      </header>
+
+      <nav class="sidebar-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="catalogue" role="tab" aria-selected="true">Catalogue (1–42)</button>
+        <button class="tab-btn" data-tab="explore" role="tab" aria-selected="false">Explore &amp; Custom</button>
+      </nav>
+
+      <!-- TAB 1: 42-Example Catalogue -->
+      <section class="tab-panel active" id="tab-catalogue">
+        <div class="catalogue-filters">
+          <select id="chapter-filter" aria-label="Filter by chapter">
+            <option value="all">All 42 Examples</option>
+          </select>
+          <input id="example-search" type="search" placeholder="Search poly, #…" aria-label="Search examples" />
+        </div>
+
+        <div class="example-list" id="example-list" role="listbox" aria-label="Report examples"></div>
+
+        <!-- Active Example Inspector Card -->
+        <div class="inspector-card" id="inspector-card">
+          <div class="inspector-top">
+            <span class="inspector-num" id="info-ex-num">Example 1</span>
+            <span class="inspector-tag" id="info-ex-tag">Real (r, s) · Mathews</span>
+          </div>
+          <div class="inspector-poly" id="info-poly">x⁴ - 1</div>
+
+          <!-- Dynamic ε slider (shown only for Example 35) -->
+          <div class="epsilon-control hidden" id="epsilon-panel">
+            <div class="control-row">
+              <label for="epsilon-slider">Perturbation <span class="mono" id="epsilon-val">ε = 1.0e-8</span></label>
+              <button class="mini-btn" id="btn-eps-reset" title="Reset to report value 10⁻⁸">10⁻⁸</button>
+            </div>
+            <input id="epsilon-slider" type="range" min="-10" max="0" step="0.05" value="-8" />
+            <div class="range-hints">
+              <span>10⁻¹⁰ (Ex. 22)</span>
+              <span>10⁻⁸ (Report)</span>
+              <span>1 (Ex. 32)</span>
+            </div>
+          </div>
+
+          <div class="factors-header">
+            <span>Quadratic Factors / Fixed Points</span>
+            <span class="hint">Click swatch to edit</span>
+          </div>
+          <ul class="factors-list" id="factors-list"></ul>
+
+          <p class="inspector-comment" id="info-comment"></p>
+          <p class="inspector-errata hidden" id="info-errata"></p>
+
+          <div class="related-row hidden" id="related-row">
+            <span class="related-label">Related:</span>
+            <div class="related-chips" id="related-chips"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Explore & Custom Polynomial Lab -->
+      <section class="tab-panel" id="tab-explore">
+        <div class="control-group">
+          <label class="group-title" for="custom-poly-input">Custom Polynomial p(x)</label>
+          <div class="poly-input-row">
+            <input id="custom-poly-input" type="text" placeholder="e.g. x^5 - 2x^3 + x - 1" spellcheck="false" />
+            <button id="btn-apply-poly" class="primary-btn">Plot</button>
+          </div>
+          <p class="error-msg hidden" id="poly-error"></p>
+          <div class="starter-chips">
+            <button class="chip-btn" data-poly="x^5 - 1">x⁵ − 1</button>
+            <button class="chip-btn" data-poly="(x^2 - 1)(x^2 - 9)">(x²−1)(x²−9)</button>
+            <button class="chip-btn" data-poly="x^4 - 3x^2 + 2">x⁴ − 3x² + 2</button>
+            <button class="chip-btn" data-poly="x^6 - x^4 - x^2 + 1">x⁶−x⁴−x²+1</button>
+            <button class="chip-btn" data-poly="x^5 + x^3 - x - 1">x⁵+x³−x−1</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <span class="group-title">Color Scheme</span>
+          <div class="palette-grid" id="palette-grid" role="radiogroup" aria-label="Color schemes"></div>
+        </div>
+
+        <div class="control-group">
+          <span class="group-title">Bairstow Remainder Variant</span>
+          <div class="segmented" id="algo-segmented">
+            <button class="seg-btn active" data-algo="mathews" title="Standard u(x - r) + v (Examples 1–41)">Mathews (Std)</button>
+            <button class="seg-btn" data-algo="froberg" title="Alternative u'x + v' (Example 42)">Fröberg (Alt)</button>
+          </div>
+          <p class="micro-note">Switch live on any example (try toggling on Ex. 38 ↔ Ex. 42!).</p>
+        </div>
+
+        <div class="control-group">
+          <span class="group-title">2D Coordinate Slice</span>
+          <div class="segmented" id="slice-segmented">
+            <button class="seg-btn active" data-slice="real-rs">Real (r, s)</button>
+            <button class="seg-btn" data-slice="complex-r">ℂ r-plane</button>
+            <button class="seg-btn" data-slice="complex-s">ℂ s-plane</button>
+          </div>
+          <div class="fixed-param-row hidden" id="fixed-param-row">
+            <label id="fixed-param-label">Fixed s₀ =</label>
+            <input id="fixed-re" type="number" step="0.1" value="0" aria-label="Fixed parameter real part" />
+            <span>+</span>
+            <input id="fixed-im" type="number" step="0.1" value="0" aria-label="Fixed parameter imaginary part" />
+            <span>i</span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="control-row">
+            <label class="group-title" for="max-iter-slider">Max Iterations</label>
+            <span class="mono" id="max-iter-val">150</span>
+          </div>
+          <input id="max-iter-slider" type="range" min="40" max="600" step="10" value="150" />
+
+          <div class="control-row" style="margin-top: 10px;">
+            <label class="group-title" for="tol-select">Convergence Tolerance</label>
+            <select id="tol-select" class="compact-select">
+              <option value="1e-5">10⁻⁵</option>
+              <option value="1e-6">10⁻⁶</option>
+              <option value="1e-7" selected>10⁻⁷</option>
+              <option value="1e-8">10⁻⁸</option>
+              <option value="1e-9">10⁻⁹</option>
+              <option value="1e-10">10⁻¹⁰</option>
+              <option value="1e-12">10⁻¹²</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <span class="group-title">Window Bounds</span>
+          <div class="bounds-grid">
+            <label><span>x min</span><input id="win-xmin" type="text" class="mono" /></label>
+            <label><span>x max</span><input id="win-xmax" type="text" class="mono" /></label>
+            <label><span>y min</span><input id="win-ymin" type="text" class="mono" /></label>
+            <label><span>y max</span><input id="win-ymax" type="text" class="mono" /></label>
+          </div>
+          <div class="bounds-actions">
+            <button id="btn-apply-bounds" class="secondary-btn">Apply Window</button>
+            <button id="btn-reset-bounds" class="secondary-btn">Reset Preset</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <span class="group-title">Keyboard Shortcuts</span>
+          <ul class="shortcut-list">
+            <li><kbd>←</kbd> / <kbd>→</kbd> Previous / Next example</li>
+            <li><kbd>Shift</kbd> + Drag — Box zoom</li>
+            <li><kbd>Alt</kbd> + Click — Pin Bairstow orbit</li>
+            <li><kbd>R</kbd> Reset view · <kbd>O</kbd> Orbit mode</li>
+            <li><kbd>F</kbd> Fixed points · <kbd>G</kbd> Axes · <kbd>M</kbd> Mathews/Fröberg · <kbd>C</kbd> Next palette</li>
+          </ul>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Main Workbench Area -->
+    <main class="workspace">
+      <!-- Top Instrument Toolbar -->
+      <header class="toolbar">
+        <div class="toolbar-group">
+          <button id="btn-toggle-sidebar" class="tool-btn" title="Toggle sidebar" aria-label="Toggle sidebar">☰</button>
+          <div class="divider"></div>
+          <button class="tool-btn active" data-tool="pan" title="Pan & Scroll Zoom">Pan</button>
+          <button class="tool-btn" data-tool="box" title="Drag a box to zoom (or hold Shift)">Box Zoom</button>
+          <button class="tool-btn" data-tool="orbit" title="Click to trace Bairstow orbit (O)">Orbit</button>
+          <button id="btn-clear-orbit" class="tool-btn hidden" title="Clear pinned orbit">Clear Orbit</button>
+        </div>
+
+        <div class="toolbar-group">
+          <button id="btn-zoom-out" class="tool-btn" title="Zoom out">−</button>
+          <button id="btn-zoom-in" class="tool-btn" title="Zoom in">+</button>
+          <button id="btn-hist-back" class="tool-btn" title="Previous view ([)" disabled>↶</button>
+          <button id="btn-hist-fwd" class="tool-btn" title="Next view (])" disabled>↷</button>
+          <button id="btn-reset-view" class="tool-btn" title="Reset to example window (R)">Reset</button>
+        </div>
+
+        <div class="toolbar-group">
+          <select id="color-scheme-select" class="toolbar-select" title="Color Scheme / Palette (C to cycle)" aria-label="Color scheme"></select>
+          <select id="render-mode-select" class="toolbar-select" title="Coloring & Shading Mode" aria-label="Coloring mode">
+            <option value="report-flat">Flat Basins</option>
+            <option value="modern-shaded">Shaded Basins</option>
+            <option value="report-shaded-basin">Ex. 2 Banded</option>
+            <option value="report-iter-bw">Iter Contours</option>
+            <option value="iter-heatmap">Iter Heatmap</option>
+          </select>
+          <button id="btn-toggle-fp" class="tool-btn" title="Show fixed points (F)">Fixed Pts</button>
+          <button id="btn-toggle-axes" class="tool-btn" title="Show coordinate axes & grid (G)">Axes</button>
+          <button id="btn-toggle-vga" class="tool-btn" title="Lock resolution to authentic 1993 VGA 640×480">VGA</button>
+          <button id="btn-toggle-frame" class="tool-btn" title="Toggle Report Frame vs Full Bleed">Full</button>
+        </div>
+
+        <div class="toolbar-group">
+          <div class="export-wrap">
+            <button id="btn-export-menu" class="tool-btn accent" title="Export high-resolution PNG">Export PNG</button>
+            <div class="export-popover hidden" id="export-popover">
+              <button class="export-opt" data-res="current">Current Canvas</button>
+              <button class="export-opt" data-res="vga">Authentic VGA (640×480 / 480²)</button>
+              <button class="export-opt" data-res="hd">High-Res (1600px)</button>
+              <button class="export-opt" data-res="4k">Ultra-Res (2560px)</button>
+            </div>
+          </div>
+          <button id="btn-share-link" class="tool-btn" title="Copy shareable URL">Share</button>
+        </div>
+      </header>
+
+      <!-- Central Canvas Stage -->
+      <div class="stage" id="stage">
+        <div class="plate-wrap" id="plate-wrap">
+          <div class="canvas-frame" id="canvas-frame">
+            <canvas id="fractal-canvas"></canvas>
+            <canvas id="overlay-canvas" data-mode="pan"></canvas>
+          </div>
+          <div class="plate-caption" id="plate-caption">
+            <span class="caption-title" id="caption-title">Example 1 · x⁴ - 1</span>
+            <span class="caption-window mono" id="caption-window">−2 &lt; r &lt; +2 , −3 &lt; s &lt; +1</span>
+            <span class="caption-mag mono" id="caption-mag">1×</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Status & Telemetry Bar -->
+      <footer class="status-bar">
+        <div class="status-progress" id="status-progress"></div>
+        <div class="status-left mono" id="cursor-readout">
+          Hover canvas to inspect (r₀, s₀) · Alt+Click to trace orbit
+        </div>
+        <div class="status-right mono" id="engine-status">
+          Float64 · Ready
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Toast feedback -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

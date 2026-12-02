@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Bairstow's Basins — Automated Math Verification</title>
+  <style>
+    body {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      background: #0f1218;
+      color: #e8edf5;
+      margin: 24px;
+      line-height: 1.5;
+    }
+    h1 { color: #e5b842; font-size: 18px; }
+    .summary {
+      padding: 12px 16px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-weight: 700;
+    }
+    .summary.pass { background: rgba(52, 211, 153, 0.14); border: 1px solid #34d399; color: #34d399; }
+    .summary.fail { background: rgba(239, 91, 108, 0.14); border: 1px solid #ef5b6c; color: #ef5b6c; }
+    .test-row { padding: 4px 0; border-bottom: 1px solid #232b3a; font-size: 13px; }
+    .ok { color: #34d399; }
+    .bad { color: #ef5b6c; }
+  </style>
+</head>
+<body>
+  <h1>Bairstow's Basins — Automated Math Verification Suite</h1>
+  <div id="summary" class="summary">Running tests…</div>
+  <div id="results"></div>
+
+  <script type="module">
+    import { EXAMPLES, getExampleById, buildExample35Params } from '../js/presets/examples.js';
+    import {
+      evalRemainderReal,
+      evalRemainderComplex,
+      iterateReal,
+      iterateComplex,
+      traceOrbit,
+      matchFactorReal,
+      matchFactorComplex,
+      STATUS_CONVERGED,
+      STATUS_SINGULAR,
+    } from '../js/math/bairstow.js';
+    import { parsePolynomial, discoverQuadraticFactors } from '../js/math/polynomial.js';
+
+    const results = [];
+    function test(name, fn) {
+      try {
+        fn();
+        results.push({ name, ok: true });
+      } catch (err) {
+        results.push({ name, ok: false, error: err.message || String(err) });
+      }
+    }
+
+    function assert(cond, msg) {
+      if (!cond) throw new Error(msg || 'Assertion failed');
+    }
+
+    // 1. Complete catalogue integrity
+    test('Catalogue contains all 42 examples (IDs 1..42)', () => {
+      assert(EXAMPLES.length === 42, `Expected 42 examples, got ${EXAMPLES.length}`);
+      for (let i = 1; i <= 42; i++) {
+        const ex = getExampleById(i);
+        assert(ex && ex.id === i, `Missing example ${i}`);
+        assert(ex.window[1] > ex.window[0] && ex.window[3] > ex.window[2], `Invalid window on Ex ${i}`);
+        assert(ex.factors.length >= 2, `Too few factors on Ex ${i}`);
+      }
+    });
+
+    // 2. Every fixed point across all 42 examples has zero remainder
+    test('All 42 examples: every listed quadratic factor divides p(x) exactly (|b0|+|b1| < 1e-10)', () => {
+      for (const ex of EXAMPLES) {
+        const aIm = new Float64Array(ex.coeffsRe.length);
+        for (const f of ex.factors) {
+          if (ex.sliceMode === 'real-rs') {
+            const { b0, b1 } = evalRemainderReal(ex.coeffsRe, f.rRe, f.sRe);
+            const err = Math.abs(b0) + Math.abs(b1);
+            assert(err < 1e-10, `Ex ${ex.id} factor ${f.label}: remainder ${err}`);
+          } else {
+            const { b0Re, b0Im, b1Re, b1Im } = evalRemainderComplex(
+              ex.coeffsRe,
+              aIm,
+              f.rRe,
+              f.rIm,
+              f.sRe,
+              f.sIm
+            );
+            const err = Math.hypot(b0Re, b0Im) + Math.hypot(b1Re, b1Im);
+            assert(err < 1e-10, `Ex ${ex.id} complex factor ${f.label}: remainder ${err}`);
+          }
+        }
+      }
+    });
+
+    // 3. Example 9 famous 2-step jump away from (1, 0) to (2, -1)
+    test('Example 9: (1 - ε, ε) jumps to (2, 2ε + ε²) then (2, -1) in 2 steps', () => {
+      const ex = getExampleById(9);
+      const eps = 1e-3;
+      const orb = traceOrbit({
+        coeffsRe: ex.coeffsRe,
+        coeffsIm: new Float64Array(ex.coeffsRe.length),
+        sliceMode: 'real-rs',
+        x0: 1 - eps,
+        y0: eps,
+        maxIter: 20,
+        tol: 1e-10,
+      });
+      assert(orb.status === STATUS_CONVERGED, 'Should converge');
+      assert(orb.points.length >= 3, `Expected >= 3 points, got ${orb.points.length}`);
+      const p1 = orb.points[1];
+      assert(Math.abs(p1.rRe - 2) < 1e-7, `Step 1 r should be 2, got ${p1.rRe}`);
+      assert(Math.abs(p1.sRe - (2 * eps + eps * eps)) < 1e-7, `Step 1 s mismatch: ${p1.sRe}`);
+      const p2 = orb.points[2];
+      assert(Math.abs(p2.rRe - 2) < 1e-7 && Math.abs(p2.sRe - -1) < 1e-7, `Step 2 should hit (2,-1), got (${p2.rRe},${p2.sRe})`);
+    });
+
+    // 4. Example 10 famous 2-step jump from (1 + ε, 0) to (0, 0)
+    test('Example 10: (1 + ε, 0) jumps to (0, 0) in 2 steps', () => {
+      const ex = getExampleById(10);
+      const eps = 1e-5;
+      const res = iterateReal(ex.coeffsRe, 1 + eps, 0, 20, 1e-9, false);
+      assert(res.status === STATUS_CONVERGED, 'Should converge');
+      assert(Math.abs(res.r) < 1e-7 && Math.abs(res.s) < 1e-7, `Expected (0,0), got (${res.r},${res.s})`);
+    });
+
+    // 5. Example 14 singular curve r^2 + 1 = 2s (D = 0)
+    test('Example 14: detects singularity D = 0 on parabola r² + 1 = 2s', () => {
+      const ex = getExampleById(14);
+      const r1 = iterateReal(ex.coeffsRe, 1, 1, 50, 1e-7, false);
+      assert(r1.status === STATUS_SINGULAR, `Expected singular at (1,1), got status ${r1.status}`);
+      const r2 = iterateReal(ex.coeffsRe, 0, 0.5, 50, 1e-7, false);
+      assert(r2.status === STATUS_SINGULAR, `Expected singular at (0,0.5), got status ${r2.status}`);
+    });
+
+    // 6. Example 22 singular curve r^2 = 2[s ± sqrt(2s - 1)]
+    test('Example 22: detects singularity D = 0 on r² = 2[s + √(2s - 1)]', () => {
+      const ex = getExampleById(22);
+      // s = 1 => r = sqrt(2)
+      const res = iterateReal(ex.coeffsRe, Math.SQRT2, 1, 50, 1e-7, false);
+      assert(res.status === STATUS_SINGULAR, `Expected singular at (√2, 1), got status ${res.status}`);
+    });
+
+    // 7. High-multiplicity roots: Example 13 (x^6 - x^5) and Example 25 ((x^2 - 1)^4)
+    test('High-multiplicity roots (Ex. 13 mult-5, Ex. 25 mult-4) converge cleanly without false breakdown', () => {
+      const ex13 = getExampleById(13);
+      const res13 = iterateReal(ex13.coeffsRe, 0.1, -0.5, ex13.maxIter, ex13.tol, false);
+      assert(res13.status === STATUS_CONVERGED, `Ex 13 failed to converge: status=${res13.status}`);
+      assert(matchFactorReal(res13.r, res13.s, ex13.factors, 1e-2) === 0, 'Ex 13 should match x² (0,0)');
+
+      const ex25 = getExampleById(25);
+      const res25a = iterateReal(ex25.coeffsRe, 2.2, -1.2, ex25.maxIter, ex25.tol, false);
+      assert(res25a.status === STATUS_CONVERGED, `Ex 25 blue failed to converge`);
+      assert(matchFactorReal(res25a.r, res25a.s, ex25.factors, 1e-2) === 1, 'Ex 25 should match (2,-1)');
+
+      const res25b = iterateReal(ex25.coeffsRe, 0.0, 1.5, ex25.maxIter, ex25.tol, false);
+      assert(res25b.status === STATUS_CONVERGED, `Ex 25 white failed to converge`);
+      assert(matchFactorReal(res25b.r, res25b.s, ex25.factors, 1e-2) === 0, 'Ex 25 should match (0,1)');
+    });
+
+    // 8. Example 33: 20,000x zoom contains all 6 distinct parallel basin bands
+    test('Example 33 (20,000× zoom): resolves multiple distinct parallel bands in Float64', () => {
+      const ex = getExampleById(33);
+      const [xMin, xMax, yMin, yMax] = ex.window;
+      const seen = new Set();
+      const sMid = 0.5 * (yMin + yMax);
+      for (let i = 0; i <= 120; i++) {
+        const r = xMin + (i / 120) * (xMax - xMin);
+        const res = iterateReal(ex.coeffsRe, r, sMid, ex.maxIter, ex.tol, false);
+        if (res.status === STATUS_CONVERGED) {
+          const idx = matchFactorReal(res.r, res.s, ex.factors, 1e-2);
+          if (idx >= 0) seen.add(idx);
+        }
+      }
+      assert(seen.size >= 5, `Expected >= 5 distinct basin bands across Ex 33, found ${seen.size}`);
+    });
+
+    // 9. Example 35 (ε = 10^-8): resolves all 6 distinct basins despite 2e-4 separation
+    test('Example 35 (ε = 10⁻⁸): resolves all 6 distinct basins accurately in Float64', () => {
+      const ex = getExampleById(35);
+      const p = buildExample35Params(1e-8);
+      const [xMin, xMax, yMin, yMax] = ex.window;
+      const seen = new Set();
+      for (let iy = 0; iy < 32; iy++) {
+        const s = yMin + ((iy + 0.5) / 32) * (yMax - yMin);
+        for (let ix = 0; ix < 32; ix++) {
+          const r = xMin + ((ix + 0.5) / 32) * (xMax - xMin);
+          const res = iterateReal(p.coeffsRe, r, s, ex.maxIter, p.tol, false);
+          if (res.status === STATUS_CONVERGED) {
+            const idx = matchFactorReal(res.r, res.s, p.factors, p.matchRadius);
+            if (idx >= 0) seen.add(idx);
+          }
+        }
+      }
+      assert(seen.size === 6, `Expected all 6 basins in Ex 35, found ${seen.size}`);
+    });
+
+    // 10. Example 38 (Mathews) vs Example 42 (Fröberg) on x^4 - 1 complex r-plane
+    test('Example 38 vs Example 42: all 6 complex factors reached & Fröberg produces distinct basins', () => {
+      const ex38 = getExampleById(38);
+      const ex42 = getExampleById(42);
+      const aIm = new Float64Array(ex38.coeffsRe.length);
+      const seen38 = new Set();
+      const seen42 = new Set();
+      let diffs = 0;
+
+      for (let iy = 0; iy < 20; iy++) {
+        const rIm = -1.8 + (iy / 19) * 3.6;
+        for (let ix = 0; ix < 20; ix++) {
+          const rRe = -1.8 + (ix / 19) * 3.6;
+          const o38 = { status: 0, iterations: 0, rRe: 0, rIm: 0, sRe: 0, sIm: 0 };
+          const o42 = { status: 0, iterations: 0, rRe: 0, rIm: 0, sRe: 0, sIm: 0 };
+          iterateComplex(ex38.coeffsRe, aIm, rRe, rIm, 0, 0, 150, 1e-7, false, o38);
+          iterateComplex(ex42.coeffsRe, aIm, rRe, rIm, 0, 0, 150, 1e-7, true, o42);
+          const b38 = o38.status === STATUS_CONVERGED ? matchFactorComplex(o38.rRe, o38.rIm, o38.sRe, o38.sIm, ex38.factors, 1e-2) : -1;
+          const b42 = o42.status === STATUS_CONVERGED ? matchFactorComplex(o42.rRe, o42.rIm, o42.sRe, o42.sIm, ex42.factors, 1e-2) : -1;
+          if (b38 >= 0) seen38.add(b38);
+          if (b42 >= 0) seen42.add(b42);
+          if (b38 !== b42) diffs++;
+        }
+      }
+      assert(seen38.size === 6, `Ex 38 should reach all 6 complex factors, got ${seen38.size}`);
+      assert(seen42.size === 6, `Ex 42 should reach all 6 complex factors, got ${seen42.size}`);
+      assert(diffs > 40, `Mathews and Fröberg should differ significantly, only ${diffs} diffs`);
+    });
+
+    // 11. Polynomial parser & Aberth-Ehrlich automatic factor discovery
+    test('Polynomial parser & Aberth-Ehrlich factor discovery on standard & factored expressions', () => {
+      const c1 = parsePolynomial('(x^2 - 1)^4');
+      assert(c1.length === 9 && c1[0] === 1 && c1[2] === -4 && c1[4] === 6 && c1[6] === -4 && c1[8] === 1, 'Expansion of (x^2-1)^4 mismatch');
+
+      const c2 = parsePolynomial('x^4 - 5x^2 + 4');
+      const fReal = discoverQuadraticFactors(c2, true);
+      assert(fReal.length === 6, `x^4 - 5x^2 + 4 should have 6 real quadratic factors, got ${fReal.length}`);
+      for (const f of fReal) {
+        const { b0, b1 } = evalRemainderReal(c2, f.rRe, f.sRe);
+        assert(Math.abs(b0) + Math.abs(b1) < 1e-6, `Discovered factor ${f.label} remainder too large`);
+      }
+
+      const c3 = parsePolynomial('x^3 - 1');
+      const fComplex = discoverQuadraticFactors(c3, false);
+      assert(fComplex.length === 3, `x^3 - 1 should have 3 complex quadratic factors, got ${fComplex.length}`);
+    });
+
+    // Render test report
+    const passed = results.filter((r) => r.ok).length;
+    const summaryEl = document.getElementById('summary');
+    summaryEl.textContent = `${passed} / ${results.length} tests passed`;
+    summaryEl.className = 'summary ' + (passed === results.length ? 'pass' : 'fail');
+
+    const container = document.getElementById('results');
+    for (const r of results) {
+      const div = document.createElement('div');
+      div.className = 'test-row';
+      div.innerHTML = r.ok
+        ? `<span class="ok">PASS</span> — ${r.name}`
+        : `<span class="bad">FAIL</span> — ${r.name}: ${r.error}`;
+      container.appendChild(div);
+    }
+    window.__TEST_RESULTS__ = { passed, total: results.length, results };
+  </script>
+</body>
+</html>
