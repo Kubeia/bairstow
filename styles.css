@@ -10,15 +10,11 @@
   --bg-input: #11151e;
   --bg-hover: #232c3d;
   --border: #2a3548;
-  --border-strong: #627491;
-  /* >= 3.0:1 non-text UI boundary contrast on --bg-card */
+  --border-strong: #627491;     /* >= 3.0:1 non-text UI boundary contrast on --bg-card */
   --text: #e8edf5;
-  --text-muted: #a2b0c6;
-  /* >= 6.9:1 on --bg-card */
-  --text-dim: #8c9bb3;
-  /* >= 5.5:1 on --bg-card, >= 6.1:1 on --bg-sidebar */
-  --accent: #e5b842;
-  /* Echoing the iconic yellow cover of Tech Report 25 MATH 4 */
+  --text-muted: #a2b0c6;        /* >= 6.9:1 on --bg-card */
+  --text-dim: #8c9bb3;          /* >= 5.5:1 on --bg-card, >= 6.1:1 on --bg-sidebar */
+  --accent: #e5b842;            /* Echoing the iconic yellow cover of Tech Report 25 MATH 4 */
   --accent-soft: rgba(229, 184, 66, 0.16);
   --accent-text: #111318;
   --danger: #f06a79;
@@ -29,9 +25,7 @@
   --sidebar-w: 356px;
 }
 
-*,
-*::before,
-*::after {
+*, *::before, *::after {
   box-sizing: border-box;
 }
 
@@ -40,8 +34,7 @@
   color: #ffffff;
 }
 
-html,
-body {
+html, body {
   margin: 0;
   padding: 0;
   height: 100%;
@@ -283,10 +276,7 @@ body {
   flex-shrink: 0;
 }
 
-select,
-input[type="text"],
-input[type="search"],
-input[type="number"] {
+select, input[type="text"], input[type="search"], input[type="number"] {
   background: var(--bg-input);
   color: var(--text);
   border: 1px solid var(--border-strong);
@@ -296,10 +286,7 @@ input[type="number"] {
   font-family: inherit;
 }
 
-select:focus,
-input[type="text"]:focus,
-input[type="search"]:focus,
-input[type="number"]:focus {
+select:focus, input[type="text"]:focus, input[type="search"]:focus, input[type="number"]:focus {
   border-color: var(--accent);
 }
 
@@ -1347,25 +1334,19 @@ kbd {
   width: 6px;
   height: 6px;
 }
-
 ::-webkit-scrollbar-track {
   background: transparent;
 }
-
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border-radius: 3px;
 }
-
 ::-webkit-scrollbar-thumb:hover {
   background: #778ba8;
 }
 
 @media (prefers-reduced-motion: reduce) {
-
-  *,
-  *::before,
-  *::after {
+  *, *::before, *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }
@@ -1375,7 +1356,6 @@ kbd {
   .app-shell {
     grid-template-columns: 0px 1fr;
   }
-
   .app-shell.mobile-open {
     grid-template-columns: 310px 1fr;
   }
