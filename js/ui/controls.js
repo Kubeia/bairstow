@@ -3,7 +3,7 @@
  */
 
 import { CHAPTERS, EXAMPLES } from '../presets/examples.js';
-import { COLOR_SCHEME_LIST, resolveRGB, rgbToHex } from '../math/palettes.js';
+import { COLOR_SCHEME_LIST, getColorScheme, resolveRGB, rgbToHex } from '../math/palettes.js';
 import { formatCoord } from './overlay.js';
 
 export class UIControls {
@@ -18,6 +18,7 @@ export class UIControls {
       btnNextEx: document.getElementById('btn-next-ex'),
       stepperLabel: document.getElementById('stepper-label'),
 
+      tabList: document.querySelector('.sidebar-tabs'),
       tabBtns: document.querySelectorAll('.tab-btn'),
       tabCatalogue: document.getElementById('tab-catalogue'),
       tabExplore: document.getElementById('tab-explore'),
@@ -28,6 +29,8 @@ export class UIControls {
 
       infoExNum: document.getElementById('info-ex-num'),
       infoExTag: document.getElementById('info-ex-tag'),
+      btnInspectorAlgo: document.getElementById('btn-inspector-algo'),
+      inspectorAlgoLabel: document.getElementById('inspector-algo-label'),
       infoPoly: document.getElementById('info-poly'),
       factorsList: document.getElementById('factors-list'),
       infoComment: document.getElementById('info-comment'),
@@ -45,7 +48,12 @@ export class UIControls {
       polyError: document.getElementById('poly-error'),
       starterChips: document.querySelectorAll('.starter-chips .chip-btn'),
 
+      explorePolyLabel: document.getElementById('explore-poly-label'),
+      exploreFactorsList: document.getElementById('explore-factors-list'),
+
+      algoGroup: document.getElementById('algo-segmented'),
       algoBtns: document.querySelectorAll('#algo-segmented .seg-btn'),
+      sliceGroup: document.getElementById('slice-segmented'),
       sliceBtns: document.querySelectorAll('#slice-segmented .seg-btn'),
       fixedParamRow: document.getElementById('fixed-param-row'),
       fixedParamLabel: document.getElementById('fixed-param-label'),
@@ -63,6 +71,7 @@ export class UIControls {
       btnApplyBounds: document.getElementById('btn-apply-bounds'),
       btnResetBounds: document.getElementById('btn-reset-bounds'),
 
+      toolGroup: document.getElementById('tool-segmented'),
       toolBtns: document.querySelectorAll('.toolbar [data-tool]'),
       btnClearOrbit: document.getElementById('btn-clear-orbit'),
       btnZoomIn: document.getElementById('btn-zoom-in'),
@@ -71,7 +80,12 @@ export class UIControls {
       btnHistFwd: document.getElementById('btn-hist-fwd'),
       btnResetView: document.getElementById('btn-reset-view'),
 
-      colorSchemeSelect: document.getElementById('color-scheme-select'),
+      btnDisplayMenu: document.getElementById('btn-display-menu'),
+      displayPopover: document.getElementById('display-popover'),
+      displayActiveCount: document.getElementById('display-active-count'),
+      displayPaletteName: document.getElementById('display-palette-name'),
+      btnCyclePalette: document.getElementById('btn-cycle-palette'),
+
       paletteGrid: document.getElementById('palette-grid'),
       renderModeSelect: document.getElementById('render-mode-select'),
       btnToggleFp: document.getElementById('btn-toggle-fp'),
@@ -80,11 +94,15 @@ export class UIControls {
       btnToggleFrame: document.getElementById('btn-toggle-frame'),
 
       btnExportMenu: document.getElementById('btn-export-menu'),
+      exportBtnLabel: document.getElementById('export-btn-label'),
       exportPopover: document.getElementById('export-popover'),
+      exportIncludeOverlays: document.getElementById('export-include-overlays'),
       exportOpts: document.querySelectorAll('.export-opt'),
+      btnCancelExport: document.getElementById('btn-cancel-export'),
       btnShareLink: document.getElementById('btn-share-link'),
 
       stage: document.getElementById('stage'),
+      fractalCanvas: document.getElementById('fractal-canvas'),
       captionTitle: document.getElementById('caption-title'),
       captionWindow: document.getElementById('caption-window'),
       captionMag: document.getElementById('caption-mag'),
@@ -96,6 +114,8 @@ export class UIControls {
     };
 
     this._toastTimer = null;
+    this._currentSchemeId = 'vga';
+    this._currentAlgorithm = 'mathews';
     this._populateChapters();
     this._populateColorSchemes();
     this._bindEvents();
@@ -111,21 +131,16 @@ export class UIControls {
   }
 
   _populateColorSchemes() {
-    const selFrag = document.createDocumentFragment();
     const gridFrag = document.createDocumentFragment();
 
-    for (const scheme of COLOR_SCHEME_LIST) {
-      const opt = document.createElement('option');
-      opt.value = scheme.id;
-      opt.textContent = scheme.name;
-      selFrag.appendChild(opt);
-
+    COLOR_SCHEME_LIST.forEach((scheme, idx) => {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'palette-card';
       card.dataset.scheme = scheme.id;
       card.setAttribute('role', 'radio');
-      card.setAttribute('aria-checked', 'false');
+      card.setAttribute('aria-checked', String(idx === 0));
+      card.tabIndex = idx === 0 ? 0 : -1;
 
       const nameEl = document.createElement('span');
       nameEl.className = 'palette-name';
@@ -133,6 +148,7 @@ export class UIControls {
 
       const bar = document.createElement('span');
       bar.className = 'palette-bar';
+      bar.setAttribute('aria-hidden', 'true');
       for (const hex of scheme.preview) {
         const seg = document.createElement('span');
         seg.style.background = hex;
@@ -142,13 +158,13 @@ export class UIControls {
       card.append(nameEl, bar);
       card.addEventListener('click', () => this.h.onColorSchemeChange(scheme.id));
       gridFrag.appendChild(card);
-    }
+    });
 
-    this.els.colorSchemeSelect.replaceChildren(selFrag);
     this.els.paletteGrid.replaceChildren(gridFrag);
   }
 
-  renderExampleList(activeId) {
+  renderExampleList(activeId, schemeId = this._currentSchemeId) {
+    this._currentSchemeId = schemeId || 'vga';
     const ch = this.els.chapterFilter.value;
     const q = this.els.exampleSearch.value.trim().toLowerCase();
 
@@ -164,13 +180,41 @@ export class UIControls {
       );
     });
 
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-list-state';
+      empty.setAttribute('role', 'status');
+
+      const msg = document.createElement('span');
+      msg.textContent = q ? `No examples match "${this.els.exampleSearch.value.trim()}".` : 'No examples in this chapter.';
+
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'mini-btn';
+      resetBtn.textContent = 'Reset filters';
+      resetBtn.addEventListener('click', () => {
+        this.els.chapterFilter.value = 'all';
+        this.els.exampleSearch.value = '';
+        this.h.onFilterExamples();
+        this.els.exampleSearch.focus();
+      });
+
+      empty.append(msg, resetBtn);
+      this.els.exampleList.replaceChildren(empty);
+      return;
+    }
+
+    const hasActiveInList = filtered.some((ex) => ex.id === activeId);
     const frag = document.createDocumentFragment();
-    for (const ex of filtered) {
+    filtered.forEach((ex, index) => {
+      const isActive = ex.id === activeId;
       const btn = document.createElement('button');
-      btn.className = 'ex-item' + (ex.id === activeId ? ' active' : '');
+      btn.type = 'button';
+      btn.className = 'ex-item' + (isActive ? ' active' : '');
       btn.dataset.id = String(ex.id);
       btn.setAttribute('role', 'option');
-      btn.setAttribute('aria-selected', String(ex.id === activeId));
+      btn.setAttribute('aria-selected', String(isActive));
+      btn.tabIndex = isActive || (!hasActiveInList && index === 0) ? 0 : -1;
 
       const numSpan = document.createElement('span');
       numSpan.className = 'ex-num';
@@ -199,14 +243,16 @@ export class UIControls {
       for (let i = 0; i < maxDots; i++) {
         const dot = document.createElement('span');
         dot.className = 'ex-dot';
-        dot.style.background = rgbToHex(resolveRGB(ex.factors[i].color, false));
+        dot.dataset.colorSlot = ex.factors[i].color;
+        dot.style.background = rgbToHex(resolveRGB(ex.factors[i].color, this._currentSchemeId));
+        dot.setAttribute('aria-hidden', 'true');
         rightSpan.appendChild(dot);
       }
 
       btn.append(numSpan, polySpan, rightSpan);
       btn.addEventListener('click', () => this.h.onSelectExample(ex.id));
       frag.appendChild(btn);
-    }
+    });
 
     this.els.exampleList.replaceChildren(frag);
     const activeEl = this.els.exampleList.querySelector('.ex-item.active');
@@ -215,15 +261,64 @@ export class UIControls {
     }
   }
 
+  _buildFactorRowsFragment(state) {
+    const schemeId = state.colorScheme || 'vga';
+    const fFrag = document.createDocumentFragment();
+    state.factors.forEach((f, idx) => {
+      const li = document.createElement('li');
+      li.className = 'factor-row';
+
+      const swatchWrap = document.createElement('span');
+      swatchWrap.className = 'swatch-wrap';
+      const colorInput = document.createElement('input');
+      colorInput.type = 'color';
+      colorInput.className = 'swatch-input';
+      colorInput.dataset.factorIdx = String(idx);
+      colorInput.value = rgbToHex(resolveRGB(f.color, schemeId));
+      colorInput.title = `Change basin color for ${f.label}`;
+      colorInput.setAttribute('aria-label', `Basin color for factor ${f.label}`);
+      colorInput.addEventListener('input', (ev) => {
+        this.h.onFactorColorChange(idx, ev.target.value);
+      });
+      swatchWrap.appendChild(colorInput);
+
+      const lbl = document.createElement('span');
+      lbl.textContent = f.label;
+
+      const fp = document.createElement('span');
+      fp.className = 'factor-fp';
+      if (state.sliceMode === 'real-rs') {
+        fp.textContent = `(${fmtShort(f.rRe)}, ${fmtShort(f.sRe)})${f.starred ? '*' : ''}`;
+      } else {
+        fp.textContent = `r=${fmtComplexShort(f.rRe, f.rIm)}`;
+      }
+
+      li.append(swatchWrap, lbl, fp);
+      fFrag.appendChild(li);
+    });
+    return fFrag;
+  }
+
   syncState(state) {
     const isPreset = state.presetId !== null;
+    this._currentSchemeId = state.colorScheme || 'vga';
+    this._currentAlgorithm = state.algorithm || 'mathews';
+
     this.els.stepperLabel.textContent = isPreset ? `${state.presetId} / 42` : 'Custom';
 
-    // Highlight active item in catalogue
-    this.els.exampleList.querySelectorAll('.ex-item').forEach((el) => {
+    // Highlight active item in catalogue & keep roving tabindex + dot colors synced
+    const items = [...this.els.exampleList.querySelectorAll('.ex-item')];
+    const hasMatch = items.some((el) => Number(el.dataset.id) === state.presetId);
+    items.forEach((el, index) => {
       const match = Number(el.dataset.id) === state.presetId;
       el.classList.toggle('active', match);
       el.setAttribute('aria-selected', String(match));
+      el.tabIndex = match || (!hasMatch && index === 0) ? 0 : -1;
+      el.querySelectorAll('.ex-dot').forEach((dot) => {
+        if (dot.dataset.colorSlot) {
+          dot.style.background = rgbToHex(resolveRGB(dot.dataset.colorSlot, this._currentSchemeId));
+        }
+      });
     });
 
     // Inspector metadata
@@ -235,12 +330,22 @@ export class UIControls {
         ? 'ℂ r-plane'
         : 'ℂ s-plane';
     const algoLabel = state.algorithm === 'froberg' ? 'Fröberg' : 'Mathews';
-    this.els.infoExTag.textContent = `${sliceLabel} · ${algoLabel}`;
+    this.els.infoExTag.textContent = sliceLabel;
+    this.els.inspectorAlgoLabel.textContent = algoLabel;
+    this.els.btnInspectorAlgo.classList.toggle('is-froberg', state.algorithm === 'froberg');
+    this.els.btnInspectorAlgo.setAttribute(
+      'aria-label',
+      `Remainder formulation: ${algoLabel}. Click to switch to ${
+        state.algorithm === 'froberg' ? 'Mathews' : 'Fröberg'
+      }`
+    );
+
     this.els.infoPoly.textContent = state.polynomialText;
+    this.els.explorePolyLabel.textContent = state.polynomialText;
     this.els.infoComment.textContent = state.comment || '';
 
     if (state.errata) {
-      this.els.infoErrata.textContent = `Note: ${state.errata}`;
+      this.els.infoErrata.textContent = `1993 Errata: ${state.errata}`;
       this.els.infoErrata.classList.remove('hidden');
     } else {
       this.els.infoErrata.classList.add('hidden');
@@ -265,6 +370,7 @@ export class UIControls {
       this.els.relatedChips.replaceChildren(
         ...state.related.map((rid) => {
           const btn = document.createElement('button');
+          btn.type = 'button';
           btn.className = 'chip-btn';
           btn.textContent = `Ex. ${rid}`;
           btn.addEventListener('click', () => this.h.onSelectExample(rid));
@@ -275,48 +381,24 @@ export class UIControls {
       this.els.relatedRow.classList.add('hidden');
     }
 
-    // Factor list with editable color swatches
-    const schemeId = state.colorScheme || 'vga';
-    const fFrag = document.createDocumentFragment();
-    state.factors.forEach((f, idx) => {
-      const li = document.createElement('li');
-      li.className = 'factor-row';
+    // Sync editable factor lists in BOTH Catalogue Inspector and Explore & Custom
+    this.els.factorsList.replaceChildren(this._buildFactorRowsFragment(state));
+    this.els.exploreFactorsList.replaceChildren(this._buildFactorRowsFragment(state));
 
-      const swatchWrap = document.createElement('span');
-      swatchWrap.className = 'swatch-wrap';
-      const colorInput = document.createElement('input');
-      colorInput.type = 'color';
-      colorInput.className = 'swatch-input';
-      colorInput.value = rgbToHex(resolveRGB(f.color, schemeId));
-      colorInput.title = `Change color for ${f.label}`;
-      colorInput.addEventListener('input', (ev) => {
-        this.h.onFactorColorChange(idx, ev.target.value);
-      });
-      swatchWrap.appendChild(colorInput);
-
-      const lbl = document.createElement('span');
-      lbl.textContent = f.label;
-
-      const fp = document.createElement('span');
-      fp.className = 'factor-fp';
-      if (state.sliceMode === 'real-rs') {
-        fp.textContent = `(${fmtShort(f.rRe)}, ${fmtShort(f.sRe)})${f.starred ? '*' : ''}`;
-      } else {
-        fp.textContent = `r=${fmtComplexShort(f.rRe, f.rIm)}`;
-      }
-
-      li.append(swatchWrap, lbl, fp);
-      fFrag.appendChild(li);
+    // Explore tab controls sync (with ARIA radiogroup checked + roving tabindex)
+    this.els.algoBtns.forEach((b) => {
+      const active = b.dataset.algo === state.algorithm;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-checked', String(active));
+      b.tabIndex = active ? 0 : -1;
     });
-    this.els.factorsList.replaceChildren(fFrag);
+    this.els.sliceBtns.forEach((b) => {
+      const active = b.dataset.slice === state.sliceMode;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-checked', String(active));
+      b.tabIndex = active ? 0 : -1;
+    });
 
-    // Explore tab controls sync
-    this.els.algoBtns.forEach((b) =>
-      b.classList.toggle('active', b.dataset.algo === state.algorithm)
-    );
-    this.els.sliceBtns.forEach((b) =>
-      b.classList.toggle('active', b.dataset.slice === state.sliceMode)
-    );
     if (state.sliceMode === 'real-rs') {
       this.els.fixedParamRow.classList.add('hidden');
     } else {
@@ -331,27 +413,64 @@ export class UIControls {
     this.els.maxIterVal.textContent = String(state.maxIter);
     this._syncTolSelect(state.tol);
 
-    // Toolbar controls sync
-    this.els.colorSchemeSelect.value = state.colorScheme || 'vga';
+    // Palette grid & Display popover summary sync
+    const activeScheme = getColorScheme(this._currentSchemeId);
+    this.els.displayPaletteName.textContent = activeScheme.name;
     this.els.paletteGrid.querySelectorAll('.palette-card').forEach((card) => {
-      const active = card.dataset.scheme === (state.colorScheme || 'vga');
+      const active = card.dataset.scheme === this._currentSchemeId;
       card.classList.toggle('active', active);
       card.setAttribute('aria-checked', String(active));
+      card.tabIndex = active ? 0 : -1;
     });
+
     this.els.renderModeSelect.value = state.renderMode;
     this.els.btnToggleFp.classList.toggle('active', state.showFixedPoints);
-    this.els.btnToggleAxes.classList.toggle('active', state.showAxes);
-    this.els.btnToggleVga.classList.toggle('active', state.vgaMode);
-    this.els.btnToggleFrame.classList.toggle('active', state.frameMode === 'full');
-    this.els.stage.classList.toggle('full-bleed', state.frameMode === 'full');
+    this.els.btnToggleFp.setAttribute('aria-pressed', String(state.showFixedPoints));
 
-    this.els.toolBtns.forEach((b) =>
-      b.classList.toggle('active', b.dataset.tool === state.interactionMode)
-    );
+    this.els.btnToggleAxes.classList.toggle('active', state.showAxes);
+    this.els.btnToggleAxes.setAttribute('aria-pressed', String(state.showAxes));
+
+    this.els.btnToggleVga.classList.toggle('active', state.vgaMode);
+    this.els.btnToggleVga.setAttribute('aria-pressed', String(state.vgaMode));
+
+    const isFull = state.frameMode === 'full';
+    this.els.btnToggleFrame.classList.toggle('active', isFull);
+    this.els.btnToggleFrame.setAttribute('aria-pressed', String(isFull));
+    this.els.stage.classList.toggle('full-bleed', isFull);
+
+    // Display active indicator badge (counts enabled toggles)
+    const activeDisplayCount =
+      (state.showFixedPoints ? 1 : 0) +
+      (state.showAxes ? 1 : 0) +
+      (state.vgaMode ? 1 : 0) +
+      (isFull ? 1 : 0);
+    if (activeDisplayCount > 0) {
+      this.els.displayActiveCount.textContent = String(activeDisplayCount);
+      this.els.displayActiveCount.classList.remove('hidden');
+      this.els.btnDisplayMenu.classList.add('active');
+    } else {
+      this.els.displayActiveCount.classList.add('hidden');
+      this.els.btnDisplayMenu.classList.remove('active');
+    }
+
+    // Toolbar pointer-mode radiogroup
+    this.els.toolBtns.forEach((b) => {
+      const active = b.dataset.tool === state.interactionMode;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-checked', String(active));
+      b.tabIndex = active ? 0 : -1;
+    });
     this.els.btnClearOrbit.classList.toggle('hidden', !state.pinnedOrbit);
 
     this.els.btnHistBack.disabled = state.historyIdx <= 0;
     this.els.btnHistFwd.disabled = state.historyIdx >= state.historyLen - 1;
+
+    // Accessible description on the fractal canvas
+    const plateName = isPreset ? `Example ${state.presetId}` : 'Custom polynomial';
+    this.els.fractalCanvas.setAttribute(
+      'aria-label',
+      `${plateName}, ${state.polynomialText}, ${sliceLabel}, ${algoLabel} formulation`
+    );
 
     this.syncWindowReadout(state);
   }
@@ -389,14 +508,54 @@ export class UIControls {
     }
   }
 
+  syncFactorSwatch(idx, hex) {
+    const selector = `.swatch-input[data-factor-idx="${idx}"]`;
+    [this.els.factorsList, this.els.exploreFactorsList].forEach((list) => {
+      const input = list.querySelector(selector);
+      if (input && input.value.toLowerCase() !== hex.toLowerCase()) {
+        input.value = hex;
+      }
+    });
+  }
+
   setPolyError(msg) {
     if (!msg) {
       this.els.polyError.classList.add('hidden');
       this.els.polyError.textContent = '';
+      this.els.customPolyInput.setAttribute('aria-invalid', 'false');
     } else {
       this.els.polyError.classList.remove('hidden');
       this.els.polyError.textContent = msg;
+      this.els.customPolyInput.setAttribute('aria-invalid', 'true');
     }
+  }
+
+  setExportState({ active, progress = 0 }) {
+    this.els.btnExportMenu.disabled = active;
+    this.els.btnCancelExport.classList.toggle('hidden', !active);
+    if (active) {
+      const pct = Math.round(progress * 100);
+      this.els.exportBtnLabel.textContent = pct > 0 ? `Exporting ${pct}%` : 'Exporting…';
+    } else {
+      this.els.exportBtnLabel.textContent = 'Export PNG';
+    }
+  }
+
+  closePopovers(returnFocus = false) {
+    const displayOpen = !this.els.displayPopover.classList.contains('hidden');
+    const exportOpen = !this.els.exportPopover.classList.contains('hidden');
+
+    if (displayOpen) {
+      this.els.displayPopover.classList.add('hidden');
+      this.els.btnDisplayMenu.setAttribute('aria-expanded', 'false');
+      if (returnFocus) this.els.btnDisplayMenu.focus();
+    }
+    if (exportOpen) {
+      this.els.exportPopover.classList.add('hidden');
+      this.els.btnExportMenu.setAttribute('aria-expanded', 'false');
+      if (returnFocus) this.els.btnExportMenu.focus();
+    }
+    return displayOpen || exportOpen;
   }
 
   updateEngineStatus({ phase, progress, workers, elapsedMs, recolored }) {
@@ -438,13 +597,20 @@ export class UIControls {
     }
   }
 
-  showToast(message) {
+  showToast(message, { persistent = false } = {}) {
     this.els.toast.textContent = message;
     this.els.toast.classList.remove('hidden');
     clearTimeout(this._toastTimer);
-    this._toastTimer = setTimeout(() => {
-      this.els.toast.classList.add('hidden');
-    }, 2400);
+    if (!persistent) {
+      this._toastTimer = setTimeout(() => {
+        this.els.toast.classList.add('hidden');
+      }, 2400);
+    }
+  }
+
+  hideToast() {
+    clearTimeout(this._toastTimer);
+    this.els.toast.classList.add('hidden');
   }
 
   _syncTolSelect(tol) {
@@ -461,12 +627,53 @@ export class UIControls {
     this.els.tolSelect.value = bestVal;
   }
 
+  _activateTab(target, focusTab = false) {
+    this.els.tabBtns.forEach((b) => {
+      const active = b.dataset.tab === target;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
+      b.tabIndex = active ? 0 : -1;
+      if (active && focusTab) b.focus();
+    });
+    const isCat = target === 'catalogue';
+    this.els.tabCatalogue.classList.toggle('active', isCat);
+    this.els.tabCatalogue.hidden = !isCat;
+    this.els.tabExplore.classList.toggle('active', !isCat);
+    this.els.tabExplore.hidden = isCat;
+  }
+
+  _bindRovingRadioGroup(container, selector, onSelect) {
+    container.addEventListener('keydown', (ev) => {
+      const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'];
+      if (!keys.includes(ev.key)) return;
+      const items = [...container.querySelectorAll(selector)];
+      const curIdx = items.indexOf(document.activeElement);
+      if (curIdx < 0 || items.length === 0) return;
+
+      ev.preventDefault();
+      let nextIdx = curIdx;
+      if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') {
+        nextIdx = (curIdx + 1) % items.length;
+      } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') {
+        nextIdx = (curIdx - 1 + items.length) % items.length;
+      } else if (ev.key === 'Home') {
+        nextIdx = 0;
+      } else if (ev.key === 'End') {
+        nextIdx = items.length - 1;
+      }
+      items[nextIdx].focus();
+      onSelect(items[nextIdx]);
+    });
+  }
+
   _bindEvents() {
     this.els.btnToggleSidebar.addEventListener('click', () => {
       if (window.innerWidth <= 900) {
         this.els.appShell.classList.toggle('mobile-open');
       } else {
-        this.els.appShell.classList.toggle('sidebar-collapsed');
+        const collapsed = this.els.appShell.classList.toggle('sidebar-collapsed');
+        this.els.sidebar.inert = collapsed;
+        this.els.btnToggleSidebar.setAttribute('aria-expanded', String(!collapsed));
       }
       setTimeout(() => this.h.onLayoutResize(), 220);
     });
@@ -474,23 +681,54 @@ export class UIControls {
     this.els.btnPrevEx.addEventListener('click', () => this.h.onStepExample(-1));
     this.els.btnNextEx.addEventListener('click', () => this.h.onStepExample(1));
 
-    // Sidebar Tabs
+    // Sidebar Tabs + ARIA keyboard navigation
     this.els.tabBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = btn.dataset.tab;
-        this.els.tabBtns.forEach((b) => {
-          const active = b.dataset.tab === target;
-          b.classList.toggle('active', active);
-          b.setAttribute('aria-selected', String(active));
-        });
-        this.els.tabCatalogue.classList.toggle('active', target === 'catalogue');
-        this.els.tabExplore.classList.toggle('active', target === 'explore');
-      });
+      btn.addEventListener('click', () => this._activateTab(btn.dataset.tab));
+    });
+    this.els.tabList.addEventListener('keydown', (ev) => {
+      const tabs = [...this.els.tabBtns];
+      const idx = tabs.indexOf(document.activeElement);
+      if (idx < 0) return;
+      if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft' || ev.key === 'Home' || ev.key === 'End') {
+        ev.preventDefault();
+        let next = idx;
+        if (ev.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+        else if (ev.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+        else if (ev.key === 'Home') next = 0;
+        else if (ev.key === 'End') next = tabs.length - 1;
+        this._activateTab(tabs[next].dataset.tab, true);
+      }
     });
 
-    // Catalogue filters
+    // Catalogue filters & listbox keyboard navigation
     this.els.chapterFilter.addEventListener('change', () => this.h.onFilterExamples());
     this.els.exampleSearch.addEventListener('input', () => this.h.onFilterExamples());
+    this.els.exampleList.addEventListener('keydown', (ev) => {
+      const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+      if (!keys.includes(ev.key)) return;
+      const items = [...this.els.exampleList.querySelectorAll('.ex-item')];
+      const curIdx = items.indexOf(document.activeElement);
+      if (curIdx < 0 || items.length === 0) return;
+
+      ev.preventDefault();
+      let nextIdx = curIdx;
+      if (ev.key === 'ArrowDown') nextIdx = Math.min(items.length - 1, curIdx + 1);
+      else if (ev.key === 'ArrowUp') nextIdx = Math.max(0, curIdx - 1);
+      else if (ev.key === 'Home') nextIdx = 0;
+      else if (ev.key === 'End') nextIdx = items.length - 1;
+
+      items.forEach((item, i) => {
+        item.tabIndex = i === nextIdx ? 0 : -1;
+      });
+      items[nextIdx].focus();
+      items[nextIdx].scrollIntoView({ block: 'nearest' });
+    });
+
+    // Inspector quick Mathews/Fröberg switcher
+    this.els.btnInspectorAlgo.addEventListener('click', () => {
+      const next = this._currentAlgorithm === 'froberg' ? 'mathews' : 'froberg';
+      this.h.onAlgorithmChange(next);
+    });
 
     // Example 35 epsilon slider
     this.els.epsilonSlider.addEventListener('input', () => {
@@ -516,13 +754,25 @@ export class UIControls {
       });
     });
 
-    // Algorithm & Slice toggles
+    // Algorithm & Slice toggles + roving keyboard nav
     this.els.algoBtns.forEach((btn) =>
       btn.addEventListener('click', () => this.h.onAlgorithmChange(btn.dataset.algo))
     );
+    this._bindRovingRadioGroup(this.els.algoGroup, '.seg-btn', (btn) =>
+      this.h.onAlgorithmChange(btn.dataset.algo)
+    );
+
     this.els.sliceBtns.forEach((btn) =>
       btn.addEventListener('click', () => this.h.onSliceChange(btn.dataset.slice))
     );
+    this._bindRovingRadioGroup(this.els.sliceGroup, '.seg-btn', (btn) =>
+      this.h.onSliceChange(btn.dataset.slice)
+    );
+
+    this._bindRovingRadioGroup(this.els.paletteGrid, '.palette-card', (card) =>
+      this.h.onColorSchemeChange(card.dataset.scheme)
+    );
+
     const onFixedChange = () =>
       this.h.onFixedParamChange(
         Number(this.els.fixedRe.value) || 0,
@@ -556,9 +806,12 @@ export class UIControls {
     });
     this.els.btnResetBounds.addEventListener('click', () => this.h.onResetView());
 
-    // Toolbar tools
+    // Toolbar tools + roving keyboard nav
     this.els.toolBtns.forEach((btn) =>
       btn.addEventListener('click', () => this.h.onToolChange(btn.dataset.tool))
+    );
+    this._bindRovingRadioGroup(this.els.toolGroup, '.tool-seg-btn', (btn) =>
+      this.h.onToolChange(btn.dataset.tool)
     );
     this.els.btnClearOrbit.addEventListener('click', () => this.h.onClearOrbit());
 
@@ -568,9 +821,18 @@ export class UIControls {
     this.els.btnHistFwd.addEventListener('click', () => this.h.onHistoryStep(1));
     this.els.btnResetView.addEventListener('click', () => this.h.onResetView());
 
-    this.els.colorSchemeSelect.addEventListener('change', () =>
-      this.h.onColorSchemeChange(this.els.colorSchemeSelect.value)
-    );
+    // Display Popover
+    this.els.btnDisplayMenu.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const willOpen = this.els.displayPopover.classList.contains('hidden');
+      this.closePopovers(false);
+      if (willOpen) {
+        this.els.displayPopover.classList.remove('hidden');
+        this.els.btnDisplayMenu.setAttribute('aria-expanded', 'true');
+      }
+    });
+    this.els.displayPopover.addEventListener('click', (ev) => ev.stopPropagation());
+
     this.els.renderModeSelect.addEventListener('change', () =>
       this.h.onRenderModeChange(this.els.renderModeSelect.value)
     );
@@ -578,20 +840,51 @@ export class UIControls {
     this.els.btnToggleAxes.addEventListener('click', () => this.h.onToggleAxes());
     this.els.btnToggleVga.addEventListener('click', () => this.h.onToggleVga());
     this.els.btnToggleFrame.addEventListener('click', () => this.h.onToggleFrameMode());
+    this.els.btnCyclePalette.addEventListener('click', () => this.h.onCyclePalette());
 
-    // Export Popover
+    // Export Popover (with ARIA menu keyboard navigation & Escape handling)
     this.els.btnExportMenu.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      this.els.exportPopover.classList.toggle('hidden');
+      const willOpen = this.els.exportPopover.classList.contains('hidden');
+      this.closePopovers(false);
+      if (willOpen) {
+        this.els.exportPopover.classList.remove('hidden');
+        this.els.btnExportMenu.setAttribute('aria-expanded', 'true');
+        this.els.exportOpts[0]?.focus();
+      }
     });
-    document.addEventListener('click', () => {
-      this.els.exportPopover.classList.add('hidden');
+    this.els.exportPopover.addEventListener('click', (ev) => ev.stopPropagation());
+    this.els.exportPopover.addEventListener('keydown', (ev) => {
+      const opts = [...this.els.exportOpts];
+      const idx = opts.indexOf(document.activeElement);
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        opts[(idx + 1) % opts.length]?.focus();
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        opts[(idx - 1 + opts.length) % opts.length]?.focus();
+      } else if (ev.key === 'Home') {
+        ev.preventDefault();
+        opts[0]?.focus();
+      } else if (ev.key === 'End') {
+        ev.preventDefault();
+        opts[opts.length - 1]?.focus();
+      }
     });
+
     this.els.exportOpts.forEach((opt) => {
       opt.addEventListener('click', () => {
-        this.els.exportPopover.classList.add('hidden');
-        this.h.onExportPng(opt.dataset.res);
+        const includeOverlays = this.els.exportIncludeOverlays.checked;
+        this.closePopovers(false);
+        this.h.onExportPng(opt.dataset.res, includeOverlays);
       });
+    });
+
+    this.els.btnCancelExport.addEventListener('click', () => this.h.onCancelExport());
+
+    // Close popovers on outside click
+    document.addEventListener('click', () => {
+      this.closePopovers(false);
     });
 
     this.els.btnShareLink.addEventListener('click', () => this.h.onShareLink());

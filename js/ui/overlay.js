@@ -6,7 +6,7 @@
  *  - Shift+drag box-zoom selection marquee
  */
 
-import { resolveRGB, rgbToHex } from '../math/palettes.js';
+import { getColorScheme, resolveRGB, rgbToHex } from '../math/palettes.js';
 
 export function formatCoord(val, span) {
   if (Math.abs(val) < span * 1e-9) return '0';
@@ -42,61 +42,102 @@ export class OverlayRenderer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    if (showAxes) {
-      this._drawAxes(ctx, w, h, sliceMode);
-    }
-    if (showFixedPoints && factors && factors.length > 0) {
-      this._drawFixedPoints(ctx, w, h, factors, sliceMode, colorScheme);
-    }
-    if (orbit && orbit.points && orbit.points.length > 0) {
-      this._drawOrbit(ctx, w, h, orbit, sliceMode);
-    }
-    if (boxRect) {
-      this._drawBoxZoom(ctx, boxRect);
-    }
+    this._renderLayers(ctx, w, h, this.viewport.window, {
+      factors,
+      sliceMode,
+      showAxes,
+      showFixedPoints,
+      colorScheme,
+      orbit,
+      boxRect,
+    });
 
     ctx.restore();
   }
 
-  _drawAxes(ctx, w, h, sliceMode) {
-    const [xMin, xMax, yMin, yMax] = this.viewport.window;
+  /**
+   * Render mathematical overlays onto an arbitrary target context (e.g., high-res PNG export).
+   */
+  drawToContext(ctx, targetW, targetH, win, opts) {
+    const scale = Math.max(1, targetW / Math.max(this.viewport.cssWidth || 640, 320));
+    const logicalW = targetW / scale;
+    const logicalH = targetH / scale;
+    ctx.save();
+    ctx.scale(scale, scale);
+    this._renderLayers(ctx, logicalW, logicalH, win, { ...opts, boxRect: null });
+    ctx.restore();
+  }
+
+  _renderLayers(
+    ctx,
+    w,
+    h,
+    win,
+    { factors, sliceMode, showAxes, showFixedPoints, colorScheme, orbit, boxRect }
+  ) {
+    const [xMin, xMax, yMin, yMax] = win;
+    const mapPt = (x, y) => ({
+      cssX: ((x - xMin) / (xMax - xMin)) * w,
+      cssY: ((yMax - y) / (yMax - yMin)) * h,
+    });
+
+    if (showAxes) {
+      this._drawAxes(ctx, w, h, win, mapPt, sliceMode, colorScheme);
+    }
+    if (showFixedPoints && factors && factors.length > 0) {
+      this._drawFixedPoints(ctx, w, h, mapPt, factors, sliceMode, colorScheme);
+    }
+    if (orbit && orbit.points && orbit.points.length > 0) {
+      this._drawOrbit(ctx, w, h, mapPt, orbit, sliceMode);
+    }
+    if (boxRect) {
+      this._drawBoxZoom(ctx, boxRect);
+    }
+  }
+
+  _drawAxes(ctx, w, h, win, mapPt, sliceMode, colorScheme) {
+    const [xMin, xMax, yMin, yMax] = win;
     const spanX = xMax - xMin;
     const spanY = yMax - yMin;
 
     const stepX = niceStep(spanX / 6);
     const stepY = niceStep(spanY / 6);
 
+    const scheme = getColorScheme(colorScheme || 'vga');
+    const bg = scheme.colors?.white || [238, 238, 238];
+    const isDarkBg = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2] < 80;
+
     ctx.lineWidth = 1;
     ctx.font = '11px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
-    // Gridlines
-    ctx.strokeStyle = 'rgba(20, 24, 34, 0.18)';
+    // Gridlines (adapted to light/dark scheme luminance)
+    ctx.strokeStyle = isDarkBg ? 'rgba(232, 237, 245, 0.20)' : 'rgba(20, 24, 34, 0.20)';
     ctx.beginPath();
     const startX = Math.ceil(xMin / stepX) * stepX;
     for (let x = startX; x <= xMax + stepX * 0.01; x += stepX) {
-      const { cssX } = this.viewport.mathToCss(x, yMin);
+      const { cssX } = mapPt(x, yMin);
       ctx.moveTo(cssX, 0);
       ctx.lineTo(cssX, h);
     }
     const startY = Math.ceil(yMin / stepY) * stepY;
     for (let y = startY; y <= yMax + stepY * 0.01; y += stepY) {
-      const { cssY } = this.viewport.mathToCss(xMin, y);
+      const { cssY } = mapPt(xMin, y);
       ctx.moveTo(0, cssY);
       ctx.lineTo(w, cssY);
     }
     ctx.stroke();
 
     // Highlight x = 0 and y = 0 axes if visible
-    ctx.strokeStyle = 'rgba(15, 20, 30, 0.55)';
+    ctx.strokeStyle = isDarkBg ? 'rgba(232, 237, 245, 0.62)' : 'rgba(15, 20, 30, 0.58)';
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
     if (xMin < 0 && xMax > 0) {
-      const { cssX } = this.viewport.mathToCss(0, 0);
+      const { cssX } = mapPt(0, 0);
       ctx.moveTo(cssX, 0);
       ctx.lineTo(cssX, h);
     }
     if (yMin < 0 && yMax > 0) {
-      const { cssY } = this.viewport.mathToCss(0, 0);
+      const { cssY } = mapPt(0, 0);
       ctx.moveTo(0, cssY);
       ctx.lineTo(w, cssY);
     }
@@ -112,7 +153,7 @@ export class OverlayRenderer {
     ctx.textBaseline = 'bottom';
     ctx.textAlign = 'center';
     for (let x = startX; x <= xMax + stepX * 0.01; x += stepX) {
-      const { cssX } = this.viewport.mathToCss(x, yMin);
+      const { cssX } = mapPt(x, yMin);
       if (cssX < 38 || cssX > w - 38) continue;
       const lbl = formatCoord(x, spanX);
       drawPillText(ctx, lbl, cssX, h - 6);
@@ -121,7 +162,7 @@ export class OverlayRenderer {
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     for (let y = startY; y <= yMax + stepY * 0.01; y += stepY) {
-      const { cssY } = this.viewport.mathToCss(xMin, y);
+      const { cssY } = mapPt(xMin, y);
       if (cssY < 24 || cssY > h - 26) continue;
       const lbl = formatCoord(y, spanY);
       drawPillText(ctx, lbl, 6, cssY, 'left');
@@ -132,7 +173,7 @@ export class OverlayRenderer {
     drawPillText(ctx, yAxisName, 10, 14, 'left');
   }
 
-  _drawFixedPoints(ctx, w, h, factors, sliceMode, colorScheme) {
+  _drawFixedPoints(ctx, w, h, mapPt, factors, sliceMode, colorScheme) {
     ctx.font = '600 11px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
     for (let i = 0; i < factors.length; i++) {
@@ -149,7 +190,7 @@ export class OverlayRenderer {
         py = f.sIm;
       }
 
-      const { cssX, cssY } = this.viewport.mathToCss(px, py);
+      const { cssX, cssY } = mapPt(px, py);
       if (cssX < -20 || cssX > w + 20 || cssY < -20 || cssY > h + 20) continue;
 
       const rgb = resolveRGB(f.color, colorScheme || 'vga');
@@ -180,14 +221,14 @@ export class OverlayRenderer {
     }
   }
 
-  _drawOrbit(ctx, w, h, orbit, sliceMode) {
+  _drawOrbit(ctx, w, h, mapPt, orbit, sliceMode) {
     const pts = orbit.points;
     if (pts.length === 0) return;
 
     const screenPts = pts.map((p) => {
       const x = sliceMode === 'real-rs' ? p.rRe : sliceMode === 'complex-r' ? p.rRe : p.sRe;
       const y = sliceMode === 'real-rs' ? p.sRe : sliceMode === 'complex-r' ? p.rIm : p.sIm;
-      return this.viewport.mathToCss(x, y);
+      return mapPt(x, y);
     });
 
     // Draw connecting segments with outer dark casing + gold line

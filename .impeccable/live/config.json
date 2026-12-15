@@ -1,0 +1,7 @@
+{
+  "files": ["index.html", "bairstow.html", "walkthrough.html"],
+  "exclude": ["tests/**"],
+  "insertBefore": "</body>",
+  "commentSyntax": "html",
+  "cspChecked": true
+}

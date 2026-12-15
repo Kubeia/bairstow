@@ -274,9 +274,16 @@ export class FractalRenderer {
 
   /**
    * Render a high-resolution snapshot into a fresh offscreen canvas for PNG export.
+   * Supports tile progress callbacks and AbortSignal cancellation.
    */
-  renderOffscreen(config) {
+  renderOffscreen(config, opts = {}) {
+    const { onProgress, signal } = opts;
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new DOMException('Export cancelled', 'AbortError'));
+        return;
+      }
+
       const { width, height } = config;
       const offCanvas = document.createElement('canvas');
       offCanvas.width = width;
@@ -319,24 +326,47 @@ export class FractalRenderer {
         });
       }
 
-      let remaining = tasks.length;
+      const totalTiles = tasks.length;
+      let remaining = totalTiles;
+      let settled = false;
       const pool = [];
 
-      const cleanup = () => pool.forEach((w) => w.terminate());
+      const cleanup = () => {
+        if (signal && onAbort) {
+          signal.removeEventListener('abort', onAbort);
+        }
+        pool.forEach((w) => w.terminate());
+      };
+
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new DOMException('Export cancelled', 'AbortError'));
+      };
+
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      onProgress?.(0);
 
       for (let i = 0; i < count; i++) {
         const w = new Worker(workerUrl, { type: 'module' });
         pool.push(w);
         const dispatch = () => {
-          if (tasks.length > 0) {
+          if (!settled && tasks.length > 0) {
             w.postMessage(tasks.shift());
           }
         };
         w.onmessage = (ev) => {
+          if (settled) return;
           const data = ev.data;
           u32.set(data.pixels, data.yStart * width);
           remaining--;
+          onProgress?.((totalTiles - remaining) / totalTiles);
           if (remaining === 0) {
+            settled = true;
             ctx.putImageData(img, 0, 0);
             cleanup();
             resolve(offCanvas);
@@ -345,6 +375,8 @@ export class FractalRenderer {
           }
         };
         w.onerror = (err) => {
+          if (settled) return;
+          settled = true;
           cleanup();
           reject(err);
         };
