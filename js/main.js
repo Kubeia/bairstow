@@ -77,6 +77,8 @@ function cloneFactors(list) {
 }
 
 function pushHistory(win) {
+  const prev = state.history[state.historyIdx];
+  if (prev && prev.every((v, i) => v === win[i])) return;
   state.history = state.history.slice(0, state.historyIdx + 1);
   state.history.push([...win]);
   if (state.history.length > 50) {

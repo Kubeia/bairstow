@@ -31,6 +31,7 @@ export class ViewportController {
     this._boxRect = null;
     this._wheelTimer = null;
     this._lastPreviewTime = 0;
+    this._didPreview = false;
 
     // Touch pinch state
     this._pointers = new Map();
@@ -237,6 +238,7 @@ export class ViewportController {
       }
 
       this._dragging = true;
+      this._didPreview = false;
       this._dragStartPx = pt;
       this._dragStartWin = [...this.window];
       el.classList.add('grabbing');
@@ -332,11 +334,13 @@ export class ViewportController {
 
       if (this._dragging) {
         this._dragging = false;
+        const didPreview = this._didPreview;
+        this._didPreview = false;
         el.classList.remove('grabbing');
         const moved =
           this._dragStartWin &&
           (this._dragStartWin[0] !== this.window[0] || this._dragStartWin[2] !== this.window[2]);
-        if (moved) {
+        if (moved || didPreview) {
           this.cb.onWindowCommit?.(this.window);
         }
         return;
@@ -393,6 +397,7 @@ export class ViewportController {
     this.cb.onOverlayUpdate?.();
     if (now - this._lastPreviewTime > 45) {
       this._lastPreviewTime = now;
+      this._didPreview = true;
       this.cb.onWindowPreview?.(this.window);
     }
   }

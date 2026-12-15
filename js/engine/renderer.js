@@ -64,7 +64,7 @@ export class FractalRenderer {
 
     const startTime = performance.now();
     const previewOnly = Boolean(opts.previewOnly);
-    const skipPreview = Boolean(opts.skipPreview) || width * height < 90000;
+    const skipPreview = !previewOnly && (Boolean(opts.skipPreview) || width * height < 90000);
 
     this.activeJob = {
       jobId,
@@ -74,6 +74,7 @@ export class FractalRenderer {
       fullTilesRemaining: 0,
       fullTilesTotal: 0,
       previewTilesRemaining: 0,
+      completedFullStrips: [],
       imageData: null,
       basins: null,
       iters: null,
@@ -181,6 +182,21 @@ export class FractalRenderer {
         if (job.previewOnly || job.fullTilesRemaining > 0) {
           this.ctx.imageSmoothingEnabled = false;
           this.ctx.drawImage(this.previewCanvas, 0, 0, this.canvas.width, this.canvas.height);
+          // Re-blit any Pass 2 strips that finished before Pass 1 so the coarse
+          // 1/4-res preview never clobbers already-rendered full-res strips.
+          if (!job.previewOnly && job.imageData && job.completedFullStrips.length > 0) {
+            for (const strip of job.completedFullStrips) {
+              this.ctx.putImageData(
+                job.imageData,
+                0,
+                0,
+                0,
+                strip.yStart,
+                job.config.width,
+                strip.yEnd - strip.yStart
+              );
+            }
+          }
         }
         if (job.previewOnly) {
           this.onStatus({
@@ -198,17 +214,7 @@ export class FractalRenderer {
       u32.set(data.pixels, offset);
       job.basins.set(data.basins, offset);
       job.iters.set(data.iters, offset);
-
-      // Paint completed strip directly onto the main canvas
-      this.ctx.putImageData(
-        img,
-        0,
-        0,
-        0,
-        data.yStart,
-        data.width,
-        data.yEnd - data.yStart
-      );
+      job.completedFullStrips.push({ yStart: data.yStart, yEnd: data.yEnd });
 
       job.fullTilesRemaining--;
       const doneCount = job.fullTilesTotal - job.fullTilesRemaining;
@@ -216,6 +222,8 @@ export class FractalRenderer {
       const elapsedMs = performance.now() - job.startTime;
 
       if (job.fullTilesRemaining === 0) {
+        // Commit the complete full-resolution buffer once all Pass 2 tiles finish
+        this.ctx.putImageData(img, 0, 0);
         // Save cache for instant recoloring
         this.cache = {
           width: job.config.width,
@@ -231,6 +239,16 @@ export class FractalRenderer {
           elapsedMs,
         });
       } else {
+        // Paint completed strip directly onto the main canvas
+        this.ctx.putImageData(
+          img,
+          0,
+          0,
+          0,
+          data.yStart,
+          data.width,
+          data.yEnd - data.yStart
+        );
         this.onStatus({
           phase: 'rendering',
           progress,
